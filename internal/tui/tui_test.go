@@ -1591,3 +1591,54 @@ func TestScrollOff(t *testing.T) {
 		t.Errorf("at the end: %v", s)
 	}
 }
+
+// TestCenter checks that zz scrolls the cursor line to the middle of the
+// list, that the list stays put afterwards, and that zz near an end
+// stops at it.
+func TestCenter(t *testing.T) {
+	m := &Model{top: map[string]int{}}
+	groups := make([]int, 30) // a header row, then 30 entries
+	const rows = 11
+	layout := func(sel int) []string {
+		out, _, _ := m.groupedRows("k", groups, sel, 0, -1, rows,
+			func(g, n int) line { return line{{"header", ""}} },
+			func(i int) []line { return []line{{{fmt.Sprintf("e%d", i), ""}}} })
+		var s []string
+		for _, l := range out {
+			s = append(s, l[0].text)
+		}
+		return s
+	}
+	for sel := 0; sel <= 12; sel++ { // scroll down: e12 is near the bottom
+		layout(sel)
+	}
+	m.center = true
+	if s := layout(12); s[(rows-1)/2] != "e12" {
+		t.Fatalf("zz: %v", s)
+	}
+	if s := layout(12); s[(rows-1)/2] != "e12" {
+		t.Errorf("the next frame moved the list: %v", s)
+	}
+	m.center = true
+	if s := layout(1); s[0] != "header" {
+		t.Errorf("zz at the top scrolled past it: %v", s)
+	}
+	m.center = true
+	if s := layout(29); s[rows-1] != "e29" {
+		t.Errorf("zz at the end scrolled past it: %v", s)
+	}
+}
+
+// TestZZKeys checks the zz key sequence, and that z then another key
+// does nothing.
+func TestZZKeys(t *testing.T) {
+	m := NewModel(&fakeBackend{})
+	keys(m, "z", "j")
+	if m.center || m.pendingZ {
+		t.Errorf("z j: center %v, pending %v", m.center, m.pendingZ)
+	}
+	keys(m, "z", "z")
+	if !m.center {
+		t.Error("zz did not ask to center")
+	}
+}
