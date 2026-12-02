@@ -1612,33 +1612,55 @@ func TestCenter(t *testing.T) {
 	for sel := 0; sel <= 12; sel++ { // scroll down: e12 is near the bottom
 		layout(sel)
 	}
-	m.center = true
+	m.align = "z"
 	if s := layout(12); s[(rows-1)/2] != "e12" {
 		t.Fatalf("zz: %v", s)
 	}
 	if s := layout(12); s[(rows-1)/2] != "e12" {
 		t.Errorf("the next frame moved the list: %v", s)
 	}
-	m.center = true
+	m.align = "z"
 	if s := layout(1); s[0] != "header" {
 		t.Errorf("zz at the top scrolled past it: %v", s)
 	}
-	m.center = true
+	m.align = "z"
 	if s := layout(29); s[rows-1] != "e29" {
 		t.Errorf("zz at the end scrolled past it: %v", s)
 	}
+
+	// zt and zb put the cursor line at the top or the bottom, with the
+	// scroll margin around it.
+	m.align = "t"
+	if s := layout(15); s[scrollOff] != "e15" {
+		t.Errorf("zt: %v", s)
+	}
+	m.align = "b"
+	if s := layout(15); s[rows-1-scrollOff] != "e15" {
+		t.Errorf("zb: %v", s)
+	}
+	m.align = "t"
+	if s := layout(28); s[rows-1] != "e29" {
+		t.Errorf("zt near the end scrolled past it: %v", s)
+	}
+	m.align = "b"
+	if s := layout(1); s[0] != "header" {
+		t.Errorf("zb near the top scrolled past it: %v", s)
+	}
 }
 
-// TestZZKeys checks the zz key sequence, and that z then another key
+// TestZZKeys checks the zz, zt and zb key sequences, and that z then another key
 // does nothing.
 func TestZZKeys(t *testing.T) {
 	m := NewModel(&fakeBackend{})
 	keys(m, "z", "j")
-	if m.center || m.pendingZ {
-		t.Errorf("z j: center %v, pending %v", m.center, m.pendingZ)
+	if m.align != "" || m.pendingZ {
+		t.Errorf("z j: align %q, pending %v", m.align, m.pendingZ)
 	}
-	keys(m, "z", "z")
-	if !m.center {
-		t.Error("zz did not ask to center")
+	for _, k := range []string{"z", "t", "b"} {
+		keys(m, "z", k)
+		if m.align != k {
+			t.Errorf("z%s: align %q", k, m.align)
+		}
+		m.align = ""
 	}
 }

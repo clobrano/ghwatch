@@ -53,7 +53,7 @@ func icon(s model.State) seg { return seg{s.Icon(), stateStyle(s)} }
 // View renders the screen as width-wide rows, exactly height of them.
 func (m *Model) View(width, height int) []string {
 	rows := m.lines(width, height)
-	m.center = false // zz applies to this frame only, even with no list
+	m.align = "" // zz, zt and zb apply to this frame only, even with no list
 	out := make([]string, height)
 	for i := range out {
 		if i < len(rows) {
@@ -789,12 +789,18 @@ func (m *Model) groupedRows(topKey string, groups []int, sel, from, to, rows int
 	// Keep a few rows of context around the selection, so the next line
 	// down (or up) shows before the cursor reaches it.
 	off := max(min(scrollOff, (rows-(selEnd-start+1))/2), 0)
-	if m.center {
-		// zz: the cursor line goes to the middle of the list, as far as
-		// the list's ends allow.
-		m.center = false
+	// zz, zt and zb: the cursor line goes to the middle, the top or the
+	// bottom of the list (keeping the scroll margin, as vim does), as far
+	// as the list's ends allow.
+	switch m.align {
+	case "z":
 		top = selRow - (rows-1)/2
+	case "t":
+		top = start - off
+	case "b":
+		top = selEnd + off - rows + 1
 	}
+	m.align = ""
 	if start-off < top {
 		top = start - off
 	}
@@ -992,7 +998,7 @@ var helpSections = []helpSection{
 		{"1 – 9", "jump to tab N", ""},
 		{"j / k, gg / G", "move a job, or a line in comments", ""},
 		{"J / K", "next / prev comment, or job group", ""},
-		{"zz", "center the cursor line", ""},
+		{"zz / zt / zb", "line to mid / top / bottom", ""},
 		{"v", "switch comments / checks", ""},
 		{"/", "find a job or thread", ""},
 	}},

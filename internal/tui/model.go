@@ -62,8 +62,8 @@ type Model struct {
 	confirmMsg string
 	confirmCmd ipc.Command
 	pendingG   bool
-	pendingZ   bool // z pressed: zz centers the cursor line
-	center     bool // center the selection on the next frame
+	pendingZ   bool   // z pressed: zz, zt and zb scroll the list
+	align      string // "z", "t" or "b": scroll on the next frame
 
 	flash      string
 	flashErr   bool
@@ -434,8 +434,8 @@ func (m *Model) keyNormal(k string) {
 	}
 	if m.pendingZ {
 		m.pendingZ = false
-		if k == "z" {
-			m.center = true
+		if k == "z" || k == "t" || k == "b" {
+			m.align = k
 		}
 		return
 	}
