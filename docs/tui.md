@@ -121,6 +121,7 @@ GitHub, and a commit status (such as Prow) opens its target URL.
 | `R` | (comments) resolve or unresolve the selected thread; (checks) re-run failed CI |
 | `/` | find a job, or a thread by file, author or text (ignores case); `enter` selects it |
 | `j` / `k`, `gg` / `G` | move one line: a job, a thread, or a line of an expanded thread's comments |
+| `zz` | scroll so the cursor line is in the middle of the list, as in vim |
 | `enter` | open the selected job's page, or the selected comment (a thread's latest) |
 | `o` | open the PR page |
 | `y` | copy the PR's URL |
