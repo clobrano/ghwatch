@@ -53,6 +53,7 @@ func icon(s model.State) seg { return seg{s.Icon(), stateStyle(s)} }
 // View renders the screen as width-wide rows, exactly height of them.
 func (m *Model) View(width, height int) []string {
 	rows := m.lines(width, height)
+	m.align = "" // zz, zt and zb apply to this frame only, even with no list
 	out := make([]string, height)
 	for i := range out {
 		if i < len(rows) {
@@ -731,12 +732,17 @@ func (m *Model) checksBody(w, rows int) []line {
 	return out
 }
 
+// scrollOff is how many rows of context the lists keep below and above
+// the selection, when there is room for them (like vim's scrolloff).
+const scrollOff = 3
+
 // groupedRows lays out a list whose entries are sorted by group: a header
 // row per non-empty group, then its entries, scrolled so the selected
 // entry is visible (with its group header when it is the first of its
 // group). An entry is its row and, when expanded, lines below it. Lines
 // from to to (-1: the last) of the selected entry are kept in view, as
-// far as they fit, from the first. topKey keeps the scroll position of
+// far as they fit, from the first, with scrollOff rows around them when
+// they fit too. topKey keeps the scroll position of
 // this list between frames. first and last are the rows those lines
 // land on, which may be outside the rows returned.
 func (m *Model) groupedRows(topKey string, groups []int, sel, from, to, rows int, header func(group, count int) line, entry func(i int) []line) (out []line, first, last int) {
@@ -780,11 +786,26 @@ func (m *Model) groupedRows(topKey string, groups []int, sel, from, to, rows int
 	if start > 0 && list[start-1].entry < 0 && list[start].line == 0 {
 		start--
 	}
-	if start < top {
-		top = start
+	// Keep a few rows of context around the selection, so the next line
+	// down (or up) shows before the cursor reaches it.
+	off := max(min(scrollOff, (rows-(selEnd-start+1))/2), 0)
+	// zz, zt and zb: the cursor line goes to the middle, the top or the
+	// bottom of the list (keeping the scroll margin, as vim does), as far
+	// as the list's ends allow.
+	switch m.align {
+	case "z":
+		top = selRow - (rows-1)/2
+	case "t":
+		top = start - off
+	case "b":
+		top = selEnd + off - rows + 1
 	}
-	if selEnd >= top+rows {
-		top = min(selEnd-rows+1, selRow)
+	m.align = ""
+	if start-off < top {
+		top = start - off
+	}
+	if selEnd+off >= top+rows {
+		top = min(selEnd+off-rows+1, selRow)
 	}
 	top = max(min(top, len(list)-rows), 0)
 	m.top[topKey] = top
@@ -977,6 +998,7 @@ var helpSections = []helpSection{
 		{"1 – 9", "jump to tab N", ""},
 		{"j / k, gg / G", "move a job, or a line in comments", ""},
 		{"J / K", "next / prev comment, or job group", ""},
+		{"zz / zt / zb", "line to mid / top / bottom", ""},
 		{"v", "switch comments / checks", ""},
 		{"/", "find a job or thread", ""},
 	}},
