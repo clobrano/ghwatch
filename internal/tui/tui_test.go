@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1401,8 +1402,21 @@ func TestExpandThread(t *testing.T) {
 	}
 	// The cursor line is marked, and its comment has the bar.
 	body = view()
-	if !strings.HasPrefix(body[10], "   ›     second paragraph") || !strings.HasPrefix(body[7], "   ┃ • alice") || !strings.HasPrefix(body[5], "   │   me") {
+	row := func(prefix string) int {
+		for i, l := range body {
+			if strings.HasPrefix(l, prefix) {
+				return i
+			}
+		}
+		return -1
+	}
+	cur, bar, other := row("   ›     second paragraph"), row("   ┃ • alice"), row("   │   me")
+	if cur < 0 || bar < 0 || other < 0 || bar > cur || other > bar {
 		t.Errorf("cursor or bar:\n%s", strings.Join(body, "\n"))
+	}
+	// The rows below the cursor stay in view: the next threads show.
+	if cur+scrollOff >= len(body) || !strings.HasPrefix(body[cur+1], " Open · 1") {
+		t.Errorf("no context below the cursor:\n%s", strings.Join(body, "\n"))
 	}
 	// Keys act on the comment under the cursor, or its thread.
 	keys(m, kEnter, "Y", "b")
@@ -1483,5 +1497,170 @@ func TestJumpGroups(t *testing.T) {
 	keys(m, "J", "J", "J")
 	if name() != "lint" {
 		t.Errorf("J past the last group: %s", name())
+	}
+}
+
+func TestCodeLines(t *testing.T) {
+	hunk := "@@ -10,6 +10,7 @@ func renew() {\n \tmu.Lock()\n \tdefer mu.Unlock()\n-\tif expired() {\n+\tif expired(now) {\n+\t\treturn errExpired\n \t}"
+	plain := func(ls []line) []string {
+		var out []string
+		for _, l := range ls {
+			out = append(out, l.plain())
+		}
+		return out
+	}
+	// One commented line: it, and three lines before it.
+	got := plain(codeLines(model.Thread{Line: 13, Hunk: hunk}, 80))
+	want := []string{"-    if expired() {", "+    if expired(now) {", "+        return errExpired", "     }"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("one line:\n%s", strings.Join(got, "\n"))
+	}
+	// A range: all its lines, and three before.
+	got = plain(codeLines(model.Thread{StartLine: 11, Line: 13, Hunk: hunk}, 80))
+	if len(got) != 6 || got[0] != "     mu.Lock()" {
+		t.Errorf("range:\n%s", strings.Join(got, "\n"))
+	}
+	// Cut to the width; nothing without a hunk.
+	if got := plain(codeLines(model.Thread{Line: 13, Hunk: hunk}, 10)); got[1] != "+    if e…" {
+		t.Errorf("cut: %q", got[1])
+	}
+	if codeLines(model.Thread{Line: 3}, 80) != nil {
+		t.Error("lines without a hunk")
+	}
+	// The commented line is bold, the context is not.
+	m := codeLines(model.Thread{Line: 13, Hunk: hunk}, 80)
+	if !strings.Contains(m[3][0].style, sBold) || strings.Contains(m[0][0].style, sBold) {
+		t.Errorf("styles: %q / %q", m[0][0].style, m[3][0].style)
+	}
+}
+
+func TestExpandedThreadShowsCode(t *testing.T) {
+	m, _ := newModel()
+	s := withComments(snapshot())
+	s.Items[0].Threads[1].Hunk = "@@ -1,2 +1,2 @@\n context\n+the commented line"
+	m.SetSnapshot(s)
+	keys(m, "v", "j", "e")
+	body := listRows(m.View(100, 24))
+	want := []string{"   │   a.go:3", "   │   @@ -1,2 +1,2 @@", "   │    context", "   │   +the commented line", "   │   me · "}
+	for i, prefix := range want {
+		if 3+i >= len(body) || !strings.HasPrefix(body[3+i], prefix) {
+			t.Errorf("row %d: want prefix %q in\n%s", 3+i, prefix, strings.Join(body, "\n"))
+		}
+	}
+	// The code is not a cursor stop: j goes to the first comment.
+	keys(m, "j")
+	if _, _, c := m.selectedComment(); c == nil || c.ID != "r1" {
+		t.Errorf("j from the thread row: %+v", c)
+	}
+}
+
+// TestScrollOff checks that a list keeps scrollOff rows of context below
+// and above the selection while it scrolls, and none past its ends.
+func TestScrollOff(t *testing.T) {
+	m := &Model{top: map[string]int{}}
+	groups := make([]int, 30) // one group: a header row, then 30 entries
+	const rows = 10
+	layout := func(sel int) []string {
+		out, first, _ := m.groupedRows("k", groups, sel, 0, -1, rows,
+			func(g, n int) line { return line{{"header", ""}} },
+			func(i int) []line { return []line{{{fmt.Sprintf("e%d", i), ""}}} })
+		var s []string
+		for _, l := range out {
+			s = append(s, l[0].text)
+		}
+		if s[first] != fmt.Sprintf("e%d", sel) {
+			t.Fatalf("selection %d lands on %q", sel, s[first])
+		}
+		return s
+	}
+	// Going down, the selection stops scrollOff rows above the bottom.
+	for sel := 0; sel < 20; sel++ {
+		s := layout(sel)
+		if want := fmt.Sprintf("e%d", sel+scrollOff); sel+scrollOff < 30 && !slices.Contains(s, want) {
+			t.Fatalf("down at %d: %s not in view %v", sel, want, s)
+		}
+	}
+	// Going back up, it keeps scrollOff rows above.
+	for sel := 19; sel >= scrollOff; sel-- {
+		if s, want := layout(sel), fmt.Sprintf("e%d", sel-scrollOff); !slices.Contains(s, want) {
+			t.Fatalf("up at %d: %s not in view %v", sel, want, s)
+		}
+	}
+	// At the end, the last entry sits on the last row.
+	if s := layout(29); s[rows-1] != "e29" {
+		t.Errorf("at the end: %v", s)
+	}
+}
+
+// TestCenter checks that zz scrolls the cursor line to the middle of the
+// list, that the list stays put afterwards, and that zz near an end
+// stops at it.
+func TestCenter(t *testing.T) {
+	m := &Model{top: map[string]int{}}
+	groups := make([]int, 30) // a header row, then 30 entries
+	const rows = 11
+	layout := func(sel int) []string {
+		out, _, _ := m.groupedRows("k", groups, sel, 0, -1, rows,
+			func(g, n int) line { return line{{"header", ""}} },
+			func(i int) []line { return []line{{{fmt.Sprintf("e%d", i), ""}}} })
+		var s []string
+		for _, l := range out {
+			s = append(s, l[0].text)
+		}
+		return s
+	}
+	for sel := 0; sel <= 12; sel++ { // scroll down: e12 is near the bottom
+		layout(sel)
+	}
+	m.align = "z"
+	if s := layout(12); s[(rows-1)/2] != "e12" {
+		t.Fatalf("zz: %v", s)
+	}
+	if s := layout(12); s[(rows-1)/2] != "e12" {
+		t.Errorf("the next frame moved the list: %v", s)
+	}
+	m.align = "z"
+	if s := layout(1); s[0] != "header" {
+		t.Errorf("zz at the top scrolled past it: %v", s)
+	}
+	m.align = "z"
+	if s := layout(29); s[rows-1] != "e29" {
+		t.Errorf("zz at the end scrolled past it: %v", s)
+	}
+
+	// zt and zb put the cursor line at the top or the bottom, with the
+	// scroll margin around it.
+	m.align = "t"
+	if s := layout(15); s[scrollOff] != "e15" {
+		t.Errorf("zt: %v", s)
+	}
+	m.align = "b"
+	if s := layout(15); s[rows-1-scrollOff] != "e15" {
+		t.Errorf("zb: %v", s)
+	}
+	m.align = "t"
+	if s := layout(28); s[rows-1] != "e29" {
+		t.Errorf("zt near the end scrolled past it: %v", s)
+	}
+	m.align = "b"
+	if s := layout(1); s[0] != "header" {
+		t.Errorf("zb near the top scrolled past it: %v", s)
+	}
+}
+
+// TestZZKeys checks the zz, zt and zb key sequences, and that z then another key
+// does nothing.
+func TestZZKeys(t *testing.T) {
+	m := NewModel(&fakeBackend{})
+	keys(m, "z", "j")
+	if m.align != "" || m.pendingZ {
+		t.Errorf("z j: align %q, pending %v", m.align, m.pendingZ)
+	}
+	for _, k := range []string{"z", "t", "b"} {
+		keys(m, "z", k)
+		if m.align != k {
+			t.Errorf("z%s: align %q", k, m.align)
+		}
+		m.align = ""
 	}
 }

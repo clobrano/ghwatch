@@ -62,6 +62,8 @@ type Model struct {
 	confirmMsg string
 	confirmCmd ipc.Command
 	pendingG   bool
+	pendingZ   bool   // z pressed: zz, zt and zb scroll the list
+	align      string // "z", "t" or "b": scroll on the next frame
 
 	flash      string
 	flashErr   bool
@@ -430,6 +432,13 @@ func (m *Model) keyNormal(k string) {
 		}
 		return
 	}
+	if m.pendingZ {
+		m.pendingZ = false
+		if k == "z" || k == "t" || k == "b" {
+			m.align = k
+		}
+		return
+	}
 	switch k {
 	case "q", kCtrlC:
 		m.quit = true
@@ -439,6 +448,8 @@ func (m *Model) keyNormal(k string) {
 		m.setActive(m.activeIdx + 1)
 	case "g":
 		m.pendingG = true
+	case "z":
+		m.pendingZ = true
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		m.setActive(int(k[0] - '1'))
 	case "j", kDown:
