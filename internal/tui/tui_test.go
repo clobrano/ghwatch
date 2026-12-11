@@ -1168,7 +1168,7 @@ func TestLegend(t *testing.T) {
 		}
 	}
 	keys(m, kTab)
-	if !strings.Contains(strings.Join(m.View(100, 30), "\n"), "Navigation") {
+	if !strings.Contains(strings.Join(m.View(100, 30), "\n"), "This PR") {
 		t.Error("tab did not go back to the keys")
 	}
 	keys(m, "x")
@@ -1336,12 +1336,12 @@ func TestReviewRow(t *testing.T) {
 		want string
 	}{
 		{model.MyReview{}, ""},
-		{model.MyReview{Requested: true}, " review:   requested from you · not reviewed yet"},
-		{model.MyReview{Requested: true, Team: "nhc-reviewers"}, " review:   requested from nhc-reviewers · not reviewed yet"},
+		{model.MyReview{Requested: true}, " review:   requested from you · not reviewed yet · s to review"},
+		{model.MyReview{Requested: true, Team: "nhc-reviewers"}, " review:   requested from nhc-reviewers · not reviewed yet · s to review"},
 		{model.MyReview{State: "approved", At: now.Add(-2 * time.Hour)}, " review:   you approved · 2h00m ago"},
 		{model.MyReview{Requested: true, State: "approved", At: now.Add(-50 * time.Hour)}, " review:   requested from you again · you approved · 2d2h ago"},
 		{model.MyReview{State: "changes_requested", At: now.Add(-3 * time.Minute)}, " review:   you requested changes · 3m ago"},
-		{model.MyReview{Requested: true, State: "pending"}, " review:   requested from you · your review is a draft, not submitted"},
+		{model.MyReview{Requested: true, State: "pending"}, " review:   requested from you · your review is a draft, not submitted · s submits it"},
 	} {
 		if got := row(tc.r); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.r, got, tc.want)
@@ -1662,5 +1662,92 @@ func TestZZKeys(t *testing.T) {
 			t.Errorf("z%s: align %q", k, m.align)
 		}
 		m.align = ""
+	}
+}
+
+func TestSubmitReview(t *testing.T) {
+	m, be := newModel()
+	s := snapshot()
+	s.Items[0].Review = model.MyReview{Requested: true}
+	m.SetSnapshot(s)
+	panel := func() string { return strings.Join(m.View(100, 30), "\n") }
+
+	// s opens the panel with the three verdicts; esc closes it.
+	keys(m, "s")
+	if m.mode != modeReview || !strings.Contains(panel(), "Review org/repo#123") ||
+		!strings.Contains(panel(), "approve") || !strings.Contains(panel(), "request changes") {
+		t.Fatalf("mode %v, panel:\n%s", m.mode, panel())
+	}
+	keys(m, kEsc)
+	if m.mode != modeNormal || len(be.edited) != 0 {
+		t.Fatalf("esc: mode %v, edited %v", m.mode, be.edited)
+	}
+
+	// x: request changes, with text from the editor, asked before sending.
+	be.edits = []string{"Please add a test.\n"}
+	keys(m, "s", "x")
+	if m.mode != modeConfirm || m.confirmMsg != "Request changes on org/repo#123 (1 line)?" {
+		t.Fatalf("mode %v, confirm %q", m.mode, m.confirmMsg)
+	}
+	keys(m, "n") // declined: the text stays as a draft
+	be.edits = []string{"Please add a test."}
+	keys(m, "s", "j", "j", kEnter) // j j: request changes, by the cursor
+	if be.edited[len(be.edited)-1] != "Please add a test." {
+		t.Errorf("draft not reopened: %q", be.edited)
+	}
+	keys(m, "y")
+	last := be.sent[len(be.sent)-1]
+	if last.Op != ipc.OpReview || last.Verdict != model.ReviewRequestChanges || last.Body != "Please add a test." || last.ID != s.Items[0].ID {
+		t.Fatalf("sent %+v", last)
+	}
+	m.Done(last, "requested changes on org/repo#123", nil) // submitted: the draft goes
+
+	// An empty comment review submits nothing; an empty approval asks.
+	be.edits = []string{"  "}
+	sent := len(be.sent)
+	keys(m, "s", "c")
+	if be.edited[len(be.edited)-1] != "" || m.mode != modeNormal || len(be.sent) != sent {
+		t.Errorf("empty comment: editor got %q, mode %v", be.edited[len(be.edited)-1], m.mode)
+	}
+	be.edits = []string{""}
+	keys(m, "s", "a")
+	if m.confirmMsg != "Approve org/repo#123 without a comment?" {
+		t.Fatalf("confirm %q", m.confirmMsg)
+	}
+	keys(m, "y")
+	if last := be.sent[len(be.sent)-1]; last.Verdict != model.ReviewApprove || last.Body != "" {
+		t.Errorf("sent %+v", last)
+	}
+
+	// A pending review is said to go with it.
+	s.Items[0].Review.State = "pending"
+	m.SetSnapshot(s)
+	be.edits = []string{"LGTM"}
+	keys(m, "s")
+	if !strings.Contains(panel(), "pending review") {
+		t.Errorf("no pending note:\n%s", panel())
+	}
+	keys(m, "a")
+	if m.confirmMsg != "Approve org/repo#123 (1 line), with your pending review?" {
+		t.Errorf("confirm %q", m.confirmMsg)
+	}
+	keys(m, "n")
+
+	// On your own PR, only comments: a and x do nothing.
+	s.Items[0].Review = model.MyReview{Own: true}
+	m.SetSnapshot(s)
+	keys(m, "s")
+	if strings.Contains(panel(), "approve") || !strings.Contains(panel(), "You opened this PR") {
+		t.Errorf("own PR panel:\n%s", panel())
+	}
+	edits := len(be.edited)
+	keys(m, "a", "x")
+	if m.mode != modeReview || len(be.edited) != edits {
+		t.Errorf("a/x on your own PR: mode %v", m.mode)
+	}
+	be.edits = []string{"note to reviewers"}
+	keys(m, kEnter)
+	if m.confirmMsg != "Submit a review commenting on org/repo#123 (1 line)?" {
+		t.Errorf("confirm %q", m.confirmMsg)
 	}
 }

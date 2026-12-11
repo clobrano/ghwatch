@@ -29,7 +29,8 @@ type fakePR struct {
 	mu      sync.Mutex
 	items   map[string]model.Item
 	calls   map[string]int // fetches per item
-	discuss []string       // replies and resolves, as "op thread text"
+	discuss []string       // replies, resolves and reviews, as "op thread text"
+	pending bool           // the user has a pending review
 	found   map[string][]string
 	reasons []string // asked of the last Discover
 }
@@ -53,6 +54,13 @@ func (f *fakePR) Resolve(_ context.Context, _ *github.Client, it model.Item, thr
 	defer f.mu.Unlock()
 	f.discuss = append(f.discuss, fmt.Sprintf("resolve %s %v", thread, resolved))
 	return nil
+}
+
+func (f *fakePR) Review(_ context.Context, _ *github.Client, it model.Item, verdict, body string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.discuss = append(f.discuss, "review "+verdict+" "+body)
+	return f.pending, nil
 }
 
 func (f *fakePR) set(it model.Item) {
@@ -734,18 +742,27 @@ func TestDiscuss(t *testing.T) {
 		{ipc.Command{Op: ipc.OpReply, ID: "pr:o/r#1", Thread: "T1", Body: "done"}, "replied on a.go:3"},
 		{ipc.Command{Op: ipc.OpResolve, ID: "pr:o/r#1", Thread: "T1", On: &on}, "resolved a.go:3"},
 		{ipc.Command{Op: ipc.OpResolve, ID: "pr:o/r#1", Thread: "T1", On: &off}, "unresolved a.go:3"},
+		{ipc.Command{Op: ipc.OpReview, ID: "pr:o/r#1", Verdict: model.ReviewApprove}, "approved o/r#1"},
+		{ipc.Command{Op: ipc.OpReview, ID: "pr:o/r#1", Verdict: model.ReviewComment, Body: "nice"}, "reviewed o/r#1"},
 	} {
 		if info, err := c.Do(ctx, tc.cmd); err != nil || info != tc.info {
 			t.Errorf("%+v: %q, %v", tc.cmd, info, err)
 		}
 	}
-	if got := strings.Join(fake.discuss, "|"); got != "reply conversation LGTM|reply T1 done|resolve T1 true|resolve T1 false" {
+	fake.mu.Lock()
+	fake.pending = true
+	fake.mu.Unlock()
+	if info, err := c.Do(ctx, ipc.Command{Op: ipc.OpReview, ID: "pr:o/r#1", Verdict: model.ReviewRequestChanges, Body: "a test"}); err != nil || info != "requested changes on o/r#1, with your pending review" {
+		t.Errorf("pending review: %q, %v", info, err)
+	}
+	if got := strings.Join(fake.discuss, "|"); got != "reply conversation LGTM|reply T1 done|resolve T1 true|resolve T1 false|review APPROVE |review COMMENT nice|review REQUEST_CHANGES a test" {
 		t.Errorf("calls = %s", got)
 	}
 	for _, bad := range []ipc.Command{
 		{Op: ipc.OpReply, ID: "pr:o/r#1", Thread: "T1", Body: "  "},
 		{Op: ipc.OpResolve, ID: "pr:o/r#1", Thread: "T1"},
 		{Op: ipc.OpReply, ID: "pr:o/r#9", Thread: "T1", Body: "x"},
+		{Op: ipc.OpReview, ID: "pr:o/r#9", Verdict: model.ReviewApprove},
 	} {
 		if _, err := c.Do(ctx, bad); err == nil {
 			t.Errorf("%+v accepted", bad)

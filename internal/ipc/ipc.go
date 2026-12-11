@@ -49,6 +49,10 @@ const (
 	// OpResolve resolves (On true) or unresolves a review thread: ID,
 	// Thread, On.
 	OpResolve = "resolve"
+	// OpReview submits the user's review of an item: ID, Verdict (one of
+	// model.ReviewApprove, ReviewComment, ReviewRequestChanges), Body
+	// (optional to approve).
+	OpReview = "review"
 )
 
 // Message types.
@@ -60,13 +64,14 @@ const (
 
 // Command is a request from a client.
 type Command struct {
-	Op     string                   `json:"op"`
-	ID     string                   `json:"id,omitempty"`
-	Check  string                   `json:"check,omitempty"`
-	Thread string                   `json:"thread,omitempty"`
-	Body   string                   `json:"body,omitempty"`
-	On     *bool                    `json:"on,omitempty"`
-	Events map[model.EventType]bool `json:"events,omitempty"`
+	Op      string                   `json:"op"`
+	ID      string                   `json:"id,omitempty"`
+	Check   string                   `json:"check,omitempty"`
+	Thread  string                   `json:"thread,omitempty"`
+	Body    string                   `json:"body,omitempty"`
+	Verdict string                   `json:"verdict,omitempty"`
+	On      *bool                    `json:"on,omitempty"`
+	Events  map[model.EventType]bool `json:"events,omitempty"`
 }
 
 // Message is one line on the socket.

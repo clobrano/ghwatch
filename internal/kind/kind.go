@@ -44,6 +44,16 @@ type Discusser interface {
 	Resolve(ctx context.Context, gh *github.Client, it model.Item, thread string, resolved bool) error
 }
 
+// Reviewer is implemented by kinds whose items take reviews.
+type Reviewer interface {
+	// Review submits the user's review of it with a verdict
+	// (model.ReviewApprove, ReviewComment or ReviewRequestChanges) and
+	// body, which may be empty only to approve. A review the user started
+	// on the web and left pending is submitted, with its draft comments,
+	// instead of a new one; pending reports that it was.
+	Review(ctx context.Context, gh *github.Client, it model.Item, verdict, body string) (pending bool, err error)
+}
+
 // Discoverer is implemented by kinds that can find items to watch on
 // their own: those for which the user's review is requested
 // (model.AddedReview) or that are assigned to the user

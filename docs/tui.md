@@ -98,7 +98,13 @@ it. From top to bottom:
   stays; every other key is in the `?` panel. Messages replace the hints
   for a few seconds.
 
-`?` opens the full list of keys in a panel, grouped by topic; `tab`
+`?` opens the full list of keys in a panel, grouped by what they act
+on: moving around, this PR, the comments list, the checks list,
+notifications, and the panel itself. Keys that act in one list only sit
+in that list's group, which is marked `· shown` while that list is on
+screen; a key that means something in each list, like `R`, is in both.
+Each column is as wide as its content, and the panel uses up to three
+columns on a short screen. `tab`
 switches it to the legend, which shows every state icon and mark and
 what it means (a tab's icon is the state of the PR's required checks,
 or of all checks when none is required). `N`
@@ -119,6 +125,7 @@ GitHub, and a commit status (such as Prow) opens its target URL.
 | `J` / `K` | next / previous comment in an expanded thread (thread when folded); in the checks list, next / previous group |
 | `r` | (comments) reply in the selected thread; on the conversation, comment on the PR |
 | `R` | (comments) resolve or unresolve the selected thread; (checks) re-run failed CI |
+| `s` | submit a review of the PR: approve, comment or request changes |
 | `/` | find a job, or a thread by file, author or text (ignores case); `enter` selects it |
 | `j` / `k`, `gg` / `G` | move one line: a job, a thread, or a line of an expanded thread's comments |
 | `zz` / `zt` / `zb` | scroll so the cursor line is in the middle, at the top or at the bottom of the list, as in vim |
@@ -177,7 +184,27 @@ confirmation. The conversation cannot be resolved. In the checks list,
 `R` re-runs failed CI: it comments `/retest` for Prow and re-runs failed
 Actions jobs.
 
-Both post as your `gh` login (or `$GITHUB_TOKEN`), through the daemon.
+## Submitting a review
+
+`s` opens a panel to pick the review: `a` approve, `c` comment or `x`
+request changes (or `j`/`k` and `enter`). Your editor opens next, as for
+a reply, for the review's text, and ghwatch asks before submitting it
+(`Request changes on org/repo#123 (3 lines)?`). Commenting and requesting
+changes need text, so an empty file submits nothing; an approval may go
+without, after a confirmation (`Approve org/repo#123 without a
+comment?`). If you decline, or submitting fails, the text is kept: `s`
+again reopens it.
+
+If you started a review on GitHub and left it pending, with draft
+comments on the code, the panel says so and `s` submits that review, its
+drafts included, with your verdict and text: GitHub allows one pending
+review per person. On your own PR, GitHub takes only comments as reviews,
+so the panel offers just that. Once submitted, the `review:` row shows it
+after the poll that follows. When your review is requested and you have
+not reviewed yet, the row ends with `s to review`.
+
+Replies, resolves and reviews post as your `gh` login (or
+`$GITHUB_TOKEN`), through the daemon.
 
 ghwatch fetches the last 20 overview comments and reviews, and the last
 50 review threads with their last 5 comments each and the code the

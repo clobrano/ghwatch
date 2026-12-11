@@ -52,7 +52,8 @@ changing the meaning of a field bumps `schema`.
       "requested": true,       // your review is requested now
       "team": "nhc-reviewers", // ...from this team, not from you directly (omitted then)
       "state": "approved",     // your latest review: approved | changes_requested | commented | dismissed | pending (a draft)
-      "at": "…"                // when you submitted it
+      "at": "…",               // when you submitted it
+      "own": true              // you opened the PR: GitHub takes only comment reviews from you (omitted when false)
     },
     "muted": true,             // alerts, watched_checks and watched_threads silenced, kept to restore (omitted when false)
     "comments_read_at": "…",   // comments newer than this are new; set at the first fetch (omitted before)
@@ -119,4 +120,5 @@ changing the meaning of a field bumps `schema`.
 | `comments_read` | `id` | mark the item's comments read, up to its latest |
 | `reply` | `id`, `thread`, `body` | post `body` in a thread: a PR comment for `conversation`, else a reply in the review thread |
 | `resolve` | `id`, `thread`, `on` | resolve (`on` true) or unresolve a review thread |
+| `review` | `id`, `verdict`, `body` | submit your review: `verdict` is `APPROVE`, `COMMENT` or `REQUEST_CHANGES`; `body` is optional only to approve. Your pending review, if any, is submitted instead of a new one |
 | `retest` | `id` | re-trigger failed CI |

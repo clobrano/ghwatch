@@ -695,6 +695,8 @@ func (d *Daemon) Handle(ctx context.Context, cmd ipc.Command) (string, error) {
 		return d.retest(ctx, cmd.ID)
 	case ipc.OpReply, ipc.OpResolve:
 		return d.discuss(ctx, cmd)
+	case ipc.OpReview:
+		return d.review(ctx, cmd)
 	}
 	return "", fmt.Errorf("unknown command %q", cmd.Op)
 }
@@ -1022,6 +1024,39 @@ func (d *Daemon) discuss(ctx context.Context, cmd ipc.Command) (string, error) {
 	}
 	if err != nil {
 		return "", err
+	}
+	d.RequestPoll()
+	return info, nil
+}
+
+// review submits the user's review of an item, then polls so the header
+// shows it.
+func (d *Daemon) review(ctx context.Context, cmd ipc.Command) (string, error) {
+	d.mu.Lock()
+	it := d.snap.Find(cmd.ID)
+	var item model.Item
+	if it != nil {
+		item = *it
+	}
+	d.mu.Unlock()
+	if it == nil {
+		return "", fmt.Errorf("not watching %s", cmd.ID)
+	}
+	k, ok := d.Kinds.Of(cmd.ID).(kind.Reviewer)
+	if !ok {
+		return "", fmt.Errorf("%s items take no reviews", item.Kind)
+	}
+	pending, err := k.Review(ctx, d.GH, item, cmd.Verdict, cmd.Body)
+	if err != nil {
+		return "", err
+	}
+	info := map[string]string{
+		model.ReviewApprove:        "approved ",
+		model.ReviewComment:        "reviewed ",
+		model.ReviewRequestChanges: "requested changes on ",
+	}[cmd.Verdict] + ref(item)
+	if pending {
+		info += ", with your pending review"
 	}
 	d.RequestPoll()
 	return info, nil

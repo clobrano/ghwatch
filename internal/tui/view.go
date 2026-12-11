@@ -72,6 +72,10 @@ func (m *Model) lines(w, h int) []line {
 		return m.helpPanel(w, h)
 	case modeEvents:
 		return overlay(w, h, "Notifications", m.eventsContent())
+	case modeReview:
+		if it := m.current(); it != nil {
+			return overlay(w, h, "Review "+ref(*it), m.reviewContent(it))
+		}
 	}
 	out := []line{m.titleBar(w), m.tabBar(w), {{strings.Repeat("─", w), sBorder}}}
 	// On a short screen the header's last rows (labels, alerts, comments)
@@ -539,10 +543,10 @@ func (m *Model) reviewSegs(it *model.Item) []seg {
 	case "dismissed":
 		out = append(out, seg{"your review was dismissed" + ago, sMuted})
 	case "pending":
-		out = append(out, seg{"your review is a draft, not submitted", sYellow})
+		out = append(out, seg{"your review is a draft, not submitted", sYellow}, seg{"s submits it", sSecondary})
 	case "":
 		if r.Requested {
-			out = append(out, seg{"not reviewed yet", sMuted})
+			out = append(out, seg{"not reviewed yet", sMuted}, seg{"s to review", sSecondary})
 		}
 	default:
 		out = append(out, seg{"you reviewed (" + r.State + ")" + ago, sMuted})
@@ -947,6 +951,42 @@ func overlayTitled(w, h int, title line, content []line) []line {
 	return out
 }
 
+// reviewContent is the review panel: the verdicts the user can submit.
+func (m *Model) reviewContent(it *model.Item) []line {
+	const rowW = 40
+	out := []line{
+		{{"Submit your review of this PR.", sMuted}},
+		{{"Your editor opens next, for its text.", sMuted}},
+		{},
+	}
+	vs := verdicts(it)
+	sel := min(m.reviewSel, len(vs)-1)
+	for i, v := range vs {
+		style := map[string]string{model.ReviewApprove: sGreen, model.ReviewComment: sText, model.ReviewRequestChanges: sRed}[v.verdict]
+		l := line{{"  ", ""}, {v.key, sBold + sAccent}, {"  " + v.label, style}}
+		if i == sel {
+			l = line{{"› ", sAccent + sBold}, {v.key, sBold + sAccent}, {"  " + v.label, style + sBold}}
+			if m.Color {
+				l = withStyle(fill(l, rowW, ""), bgSoft)
+			}
+		}
+		out = append(out, l)
+	}
+	if it.Review.Own {
+		out = append(out, line{}, line{{"You opened this PR: GitHub takes only comments", sMuted}},
+			line{{"from its author.", sMuted}})
+	}
+	if it.Review.State == "pending" {
+		out = append(out, line{}, line{{"Your pending review on GitHub, with its draft", sYellow}},
+			line{{"comments, is submitted with this one.", sYellow}})
+	}
+	keys := "a/c/x or j/k enter choose · esc cancel"
+	if len(vs) == 1 {
+		keys = "c or enter choose · esc cancel"
+	}
+	return append(out, line{}, line{{keys, sSecondary}})
+}
+
 // eventsContent is the notification settings panel.
 func (m *Model) eventsContent() []line {
 	var st model.Settings
@@ -982,53 +1022,64 @@ func (m *Model) eventsContent() []line {
 	return append(out, line{}, line{{"j/k move · space toggle · esc close", sSecondary}})
 }
 
-// helpSections groups the keys like jira-tabbed-tui's help panel.
 // helpEntry is a line of the help panel: a key (or icon) and what it
 // does (or means), with the key's style when it is not a key's.
 type helpEntry struct{ key, desc, style string }
 
+// helpSection is a titled group of the help panel. Keys that act only in
+// one of the lists sit in that list's section (list: "comments" or
+// "checks"), so a key with a meaning in each, like R, reads plainly.
 type helpSection struct {
 	title string
 	keys  []helpEntry
+	list  string
 }
 
+// helpSections are the keys, grouped by what they act on: moving around,
+// the PR, each list, notifications, then the panel itself.
 var helpSections = []helpSection{
-	{"Navigation", []helpEntry{
-		{"h / l, gT / gt", "previous / next tab", ""},
-		{"1 – 9", "jump to tab N", ""},
-		{"j / k, gg / G", "move a job, or a line in comments", ""},
-		{"J / K", "next / prev comment, or job group", ""},
-		{"zz / zt / zb", "line to mid / top / bottom", ""},
-		{"v", "switch comments / checks", ""},
-		{"/", "find a job or thread", ""},
+	{title: "Move", keys: []helpEntry{
+		{"h l", "prev / next PR (gT gt)", ""},
+		{"1 – 9", "PR tab N", ""},
+		{"j k", "next / prev line", ""},
+		{"gg G", "first / last line", ""},
+		{"zz zt zb", "center / top / bottom", ""},
+		{"v", "comments ⇄ checks", ""},
+		{"/", "find a thread or job", ""},
 	}},
-	{"Comments", []helpEntry{
-		{"e", "expand / fold a thread", ""},
-		{"r", "reply, or comment on the PR", ""},
-		{"R", "resolve / unresolve a thread", ""},
-	}},
-	{"Links", []helpEntry{
-		{"enter", "open the job or comment page", ""},
-		{"o", "open the PR page", ""},
-		{"y / Y", "copy PR / job or comment URL", ""},
-	}},
-	{"Notifications", []helpEntry{
-		{"n", "alerts for this PR", ""},
-		{"b", "alerts for this job or thread", ""},
-		{"m", "mute / restore this PR's alerts", ""},
-		{"c", "clear all of this PR's alerts", ""},
-		{"N", "alert settings, mute all", ""},
-	}},
-	{"Pull requests", []helpEntry{
-		{"a", "add a PR", ""},
-		{"d", "unwatch this PR", ""},
+	{title: "This PR", keys: []helpEntry{
+		{"s", "submit a review", ""},
+		{"o", "open on GitHub", ""},
+		{"y", "copy its URL", ""},
 		{"p", "poll now", ""},
-		{"R", "re-run failed CI (checks list)", ""},
+		{"d", "stop watching it", ""},
+		{"a", "watch another PR", ""},
 	}},
-	{"Other", []helpEntry{
-		{"tab", "legend of icons and marks", ""},
-		{"? / esc", "close this panel", ""},
-		{"q", "quit this TUI", ""},
+	{title: "Comments list", list: "comments", keys: []helpEntry{
+		{"J K", "next / prev comment", ""},
+		{"e", "expand / fold thread", ""},
+		{"r", "reply, comment on PR", ""},
+		{"R", "resolve / unresolve", ""},
+		{"enter", "open on GitHub", ""},
+		{"Y", "copy comment URL", ""},
+	}},
+	{title: "Checks list", list: "checks", keys: []helpEntry{
+		{"J K", "next / prev group", ""},
+		{"enter", "open the job's page", ""},
+		{"Y", "copy job URL", ""},
+		{"R", "re-run failed jobs", ""},
+	}},
+	{title: "Notifications", keys: []helpEntry{
+		{"n", "this PR on / off", ""},
+		{"b", "thread / job on / off", ""},
+		{"m", "mute / unmute PR", ""},
+		{"c", "clear all on this PR", ""},
+		{"N", "pick events, mute all", ""},
+	}},
+	{title: "This panel", keys: []helpEntry{
+		{"tab", "icons and marks", ""},
+		{"? esc", "close", ""},
+		{"q", "quit", ""},
 	}},
 }
 
@@ -1054,7 +1105,7 @@ func (m *Model) legend() []helpSection {
 		return helpEntry{st.Icon(), desc, stateStyle(st) + sBold}
 	}
 	legend := []helpSection{
-		{"States", []helpEntry{
+		{title: "States", keys: []helpEntry{
 			state(model.Failed, "failed"),
 			state(model.Running, "running"),
 			state(model.Pending, "pending"),
@@ -1066,7 +1117,7 @@ func (m *Model) legend() []helpSection {
 			state(model.Closed, "closed"),
 			{"tab icon", "state of the required checks", sBold + sMuted},
 		}},
-		{"Marks", []helpEntry{
+		{title: "Marks", keys: []helpEntry{
 			{unseenMark, "PR changed, or new comment", sBold + sNew},
 			{commentMark() + " 3", "new comments on the PR", sBold + sNew},
 			{bellIcon, "alerts on (grey while muted)", sBold + sCyan},
@@ -1079,71 +1130,117 @@ func (m *Model) legend() []helpSection {
 }
 
 // helpContent lays the help sections out in as few columns as fit the
-// screen height.
+// screen height (three at most). Each column is as wide as its own keys
+// and descriptions; when the screen is too narrow for them all, the
+// widest descriptions are cut first.
 func (m *Model) helpContent(w, h int) []line {
-	const keyW, gap = 16, 3
+	const gap, minDesc = 3, 8
 	sections := helpSections
 	if m.helpPage == 1 {
 		sections = m.legend()
 	}
-	section := func(i int, descW int) []line {
-		sec := sections[i]
-		out := []line{{{sec.title, sBold + sMuted}}}
-		for _, k := range sec.keys {
-			style := k.style
-			if style == "" {
-				style = sBold + sAccent
-			}
-			out = append(out, line{{padRight(k.key, keyW), style}, {truncate(k.desc, descW), sText}})
-		}
-		return out
+	total := 0
+	for _, sec := range sections {
+		total += len(sec.keys) + 2 // title, keys, blank line
 	}
 	avail := h - 8 // borders, padding, title chip and its blank line
-	for cols := 1; ; cols++ {
-		descW := min(48, max((w-5-gap*(cols-1))/cols-keyW, 12))
+	var columns [][]helpSection
+	for cols := 1; cols <= 3; cols++ {
 		// Fill columns in order, starting a new one when the next section
 		// would make the current one taller than an even share.
-		var columns [][]line
-		var cur []line
-		total := 0
-		for i := range sections {
-			total += len(sections[i].keys) + 2
-		}
 		target := (total + cols - 1) / cols
-		for i := range sections {
-			s := section(i, descW)
-			if len(cur) > 0 && len(cur)+1+len(s) > target && len(columns) < cols-1 {
-				columns = append(columns, cur)
-				cur = nil
+		columns = [][]helpSection{nil}
+		height, cur := 0, 0
+		for _, sec := range sections {
+			n := len(sec.keys) + 1
+			if cur > 0 && cur+1+n > target && len(columns) < cols {
+				columns, cur = append(columns, nil), 0
 			}
-			if len(cur) > 0 {
-				cur = append(cur, line{})
+			if cur > 0 {
+				cur++
 			}
-			cur = append(cur, s...)
+			cur += n
+			height = max(height, cur)
+			columns[len(columns)-1] = append(columns[len(columns)-1], sec)
 		}
-		columns = append(columns, cur)
-		height := 0
-		for _, c := range columns {
-			height = max(height, len(c))
-		}
-		if height <= avail || cols == 3 {
-			colW := keyW + descW + gap
-			out := make([]line, height)
-			for r := 0; r < height; r++ {
-				for c, col := range columns {
-					var l line
-					if r < len(col) {
-						l = col[r]
-					}
-					if c < len(columns)-1 {
-						l = fill(l, colW, "")
-					}
-					out[r] = append(out[r], l...)
-				}
-			}
-			return out
+		if height <= avail {
+			break
 		}
 	}
+
+	// Natural widths, then cut the widest descriptions to fit.
+	keyW, descW := make([]int, len(columns)), make([]int, len(columns))
+	for c, col := range columns {
+		for _, sec := range col {
+			for _, k := range sec.keys {
+				keyW[c] = max(keyW[c], strWidth(k.key)+2)
+				descW[c] = max(descW[c], strWidth(k.desc))
+			}
+		}
+		for _, sec := range col {
+			descW[c] = max(descW[c], strWidth(sec.title)+len(" · shown")-keyW[c])
+		}
+	}
+	width := func() int {
+		n := gap * (len(columns) - 1)
+		for c := range columns {
+			n += keyW[c] + descW[c]
+		}
+		return n
+	}
+	for width() > w-6 {
+		widest := 0
+		for c := range columns {
+			if descW[c] > descW[widest] {
+				widest = c
+			}
+		}
+		if descW[widest] <= minDesc {
+			break
+		}
+		descW[widest]--
+	}
+
+	var out []line
+	for c, col := range columns {
+		var lines []line
+		for i, sec := range col {
+			if i > 0 {
+				lines = append(lines, line{})
+			}
+			title := line{{sec.title, sBold + sMuted}}
+			if sec.list != "" && sec.list == m.listName() {
+				title = line{{sec.title, sBold + sAccent}, {" · shown", sSecondary}}
+			}
+			lines = append(lines, title)
+			for _, k := range sec.keys {
+				style := k.style
+				if style == "" {
+					style = sBold + sAccent
+				}
+				lines = append(lines, line{{padRight(k.key, keyW[c]), style}, {truncate(k.desc, descW[c]), sText}})
+			}
+		}
+		for r, l := range lines {
+			for len(out) <= r {
+				out = append(out, line{})
+			}
+			if c > 0 {
+				out[r] = fill(out[r], m.helpColumnX(keyW, descW, c, gap), "")
+			}
+			out[r] = append(out[r], l...)
+		}
+	}
+	return out
+}
+
+// helpColumnX is where column c of the help panel starts.
+func (m *Model) helpColumnX(keyW, descW []int, c, gap int) int {
+	x := 0
+	for i := 0; i < c; i++ {
+		x += keyW[i] + descW[i] + gap
+	}
+	return x
 }
 
 func (m *Model) footer(w int) line {

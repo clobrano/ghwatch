@@ -37,6 +37,7 @@ const (
 	modeEvents
 	modeHelp
 	modeConfirm
+	modeReview
 )
 
 // Model is the TUI state. It is not safe for concurrent use: the event
@@ -63,6 +64,7 @@ type Model struct {
 	confirmCmd ipc.Command
 	pendingG   bool
 	pendingZ   bool   // z pressed: zz, zt and zb scroll the list
+	reviewSel  int    // selected verdict in the review panel
 	align      string // "z", "t" or "b": scroll on the next frame
 
 	flash      string
@@ -183,6 +185,9 @@ func (m *Model) SetConnected(ok bool) { m.connected = ok }
 func (m *Model) Done(cmd ipc.Command, info string, err error) {
 	if cmd.Op == ipc.OpReply && err == nil {
 		delete(m.drafts, cmd.ID+"\x00"+cmd.Thread)
+	}
+	if cmd.Op == ipc.OpReview && err == nil {
+		delete(m.drafts, cmd.ID+"\x00"+reviewDraft)
 	}
 	m.Result(info, err)
 }
@@ -401,6 +406,8 @@ func (m *Model) Key(k string) {
 		m.keyFind(k)
 	case modeEvents:
 		m.keyEvents(k)
+	case modeReview:
+		m.keyReview(k)
 	case modeHelp:
 		// tab flips between the keys and the legend; any other key closes.
 		switch k {
@@ -552,6 +559,14 @@ func (m *Model) keyNormal(k string) {
 		}
 	case "p":
 		m.send(ipc.Command{Op: ipc.OpPoll})
+	case "s":
+		if it := m.current(); it != nil {
+			if !m.connected {
+				m.setFlash("disconnected from the daemon; try again when connected", true)
+				return
+			}
+			m.mode, m.reviewSel = modeReview, 0
+		}
 	case "r":
 		if m.view == viewComments {
 			m.reply()
@@ -607,6 +622,96 @@ func (m *Model) reply() {
 	}
 	lines := plural(strings.Count(text, "\n")+1, "line")
 	m.confirm(fmt.Sprintf("%s (%s)?", what, lines), ipc.Command{Op: ipc.OpReply, ID: it.ID, Thread: t.ID, Body: text})
+}
+
+// listName names the list shown, as help sections do.
+func (m *Model) listName() string {
+	if m.view == viewComments {
+		return "comments"
+	}
+	return "checks"
+}
+
+// reviewDraft is the drafts key, after the item ID, of a review's text:
+// not a thread ID, which never starts with NUL.
+const reviewDraft = "\x00review"
+
+// verdict is a choice of the review panel.
+type verdict struct{ key, verdict, label string }
+
+// verdicts lists the reviews the user can submit on it: only comments on
+// their own PR, as GitHub allows.
+func verdicts(it *model.Item) []verdict {
+	if it.Review.Own {
+		return []verdict{{"c", model.ReviewComment, "comment"}}
+	}
+	return []verdict{
+		{"a", model.ReviewApprove, "approve"},
+		{"c", model.ReviewComment, "comment"},
+		{"x", model.ReviewRequestChanges, "request changes"},
+	}
+}
+
+func (m *Model) keyReview(k string) {
+	it := m.current()
+	if it == nil {
+		m.mode = modeNormal
+		return
+	}
+	vs := verdicts(it)
+	switch k {
+	case "j", kDown, kTab:
+		m.reviewSel = (m.reviewSel + 1) % len(vs)
+	case "k", kUp, kShiftTab:
+		m.reviewSel = (m.reviewSel - 1 + len(vs)) % len(vs)
+	case kEnter, " ":
+		m.mode = modeNormal
+		m.review(it, vs[min(m.reviewSel, len(vs)-1)])
+	case kEsc, "q", "s":
+		m.mode = modeNormal
+	default:
+		for _, v := range vs {
+			if k == v.key {
+				m.mode = modeNormal
+				m.review(it, v)
+			}
+		}
+	}
+}
+
+// review opens the user's editor on the text of a review of it, then asks
+// before submitting it. Only an approval may go without text.
+func (m *Model) review(it *model.Item, v verdict) {
+	if m.drafts == nil {
+		m.drafts = map[string]string{}
+	}
+	k := it.ID + "\x00" + reviewDraft
+	text, err := m.backend.Edit(m.drafts[k])
+	if err != nil {
+		m.setFlash(err.Error(), true)
+		return
+	}
+	cmd := ipc.Command{Op: ipc.OpReview, ID: it.ID, Verdict: v.verdict}
+	what := map[string]string{
+		model.ReviewApprove:        "Approve ",
+		model.ReviewComment:        "Submit a review commenting on ",
+		model.ReviewRequestChanges: "Request changes on ",
+	}[v.verdict] + ref(*it)
+	if text = strings.TrimSpace(text); text == "" {
+		delete(m.drafts, k)
+		if v.verdict != model.ReviewApprove {
+			m.setFlash("nothing written: no review submitted", false)
+			return
+		}
+		what += " without a comment"
+	} else {
+		m.drafts[k], cmd.Body = text, text
+		what += " (" + plural(strings.Count(text, "\n")+1, "line") + ")"
+	}
+	if it.Review.State == "pending" {
+		what += ", with your pending review"
+	}
+	m.confirm(what+"?", cmd)
 }
 
 // resolve asks to resolve the selected review thread, or to unresolve it.
