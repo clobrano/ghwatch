@@ -27,6 +27,7 @@ The keys you need day to day:
 | `e` | expand a comment thread: the code it is about, then every comment |
 | `enter` | open the selected comment, or job, in the browser |
 | `r` / `R` | reply in a comment thread / resolve it |
+| `s` | submit a review: approve, comment or request changes |
 | `o` | open the PR in the browser |
 | `a` / `d` | add / remove a PR |
 | `?` | all the other keys, and (`tab`) what the icons mean |

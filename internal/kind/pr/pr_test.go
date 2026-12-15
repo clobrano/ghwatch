@@ -478,6 +478,12 @@ func TestViewerReview(t *testing.T) {
 	if r := parse(`{"number":1,"state":"OPEN","headRefOid":"a","viewerLatestReview":null,"viewerLatestReviewRequest":null}`).Review; r != (model.MyReview{}) {
 		t.Errorf("review = %+v", r)
 	}
+	if r := parse(`{"number":1,"state":"OPEN","headRefOid":"a","viewerDidAuthor":true}`).Review; !r.Own {
+		t.Errorf("own PR: review = %+v", r)
+	}
+	if !strings.Contains(prSelection, "viewerDidAuthor") {
+		t.Error("the query does not ask whether the user opened the PR")
+	}
 	if !strings.Contains(prSelection, "viewerLatestReview { state submittedAt }") || !strings.Contains(prSelection, "viewerLatestReviewRequest") {
 		t.Error("the query does not ask for the viewer's review")
 	}
@@ -506,5 +512,55 @@ func TestThreadHunk(t *testing.T) {
 	}
 	if !strings.Contains(prSelection, "hunk: comments(first: 1) { nodes { diffHunk } }") {
 		t.Error("the query does not ask for the thread's hunk")
+	}
+}
+
+// TestReview checks that a review is created and submitted in one call,
+// or that the user's pending review is submitted instead.
+func TestReview(t *testing.T) {
+	var calls []string
+	reviews := `[{"id":7,"state":"APPROVED"}]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, r.Method+" "+r.URL.RequestURI()+" "+string(body))
+		if r.Method == http.MethodGet {
+			w.Write([]byte(reviews))
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	gh := github.New()
+	gh.API, gh.Endpoint = srv.URL, srv.URL+"/graphql"
+	gh.TokenFunc = func() (string, error) { return "t", nil }
+	ctx := context.Background()
+	it := model.Item{ID: "pr:o/r#5"}
+
+	pending, err := (Kind{}).Review(ctx, gh, it, model.ReviewApprove, "")
+	if err != nil || pending {
+		t.Fatalf("approve: pending %v, err %v", pending, err)
+	}
+	if want := []string{"GET /repos/o/r/pulls/5/reviews?per_page=100&page=1 ", `POST /repos/o/r/pulls/5/reviews {"event":"APPROVE"}`}; strings.Join(calls, "\n") != strings.Join(want, "\n") {
+		t.Errorf("approve calls =\n%s", strings.Join(calls, "\n"))
+	}
+
+	calls, reviews = nil, `[{"id":7,"state":"COMMENTED"},{"id":42,"state":"PENDING"}]`
+	pending, err = (Kind{}).Review(ctx, gh, it, model.ReviewRequestChanges, "please add a test")
+	if err != nil || !pending {
+		t.Fatalf("request changes: pending %v, err %v", pending, err)
+	}
+	if len(calls) != 2 || calls[1] != `POST /repos/o/r/pulls/5/reviews/42/events {"body":"please add a test","event":"REQUEST_CHANGES"}` {
+		t.Errorf("pending calls =\n%s", strings.Join(calls, "\n"))
+	}
+
+	calls = nil
+	if _, err := (Kind{}).Review(ctx, gh, it, model.ReviewComment, "  \n"); err == nil {
+		t.Error("a comment review without text should fail")
+	}
+	if _, err := (Kind{}).Review(ctx, gh, it, "MERGE", "x"); err == nil {
+		t.Error("an unknown verdict should fail")
+	}
+	if len(calls) != 0 {
+		t.Errorf("invalid reviews reached GitHub: %v", calls)
 	}
 }
