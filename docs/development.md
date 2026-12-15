@@ -7,16 +7,19 @@ reference details and how ghwatch works inside.
 
 ### The daemon
 
-The TUI starts the daemon in the background if none is running. A daemon
-started this way exits 10 seconds after its last TUI quits. So quitting
-every TUI stops it, and after a rebuild the next TUI starts the new binary.
-While no daemon runs, nothing is polled, no notifications are sent, and
-`ghwatch status` shows the state as stale.
+The TUI starts the daemon in the background if none is running
+(`ghwatch -serve -auto`). It keeps running after the last TUI quits, so
+notifications and `ghwatch status` stay live, until `ghwatch stop`.
 
-To get notifications and a live status line with no TUI open, run the
-daemon yourself, in a tmux pane or under a service manager:
-`ghwatch -serve` keeps running until you stop it with Ctrl-C, SIGTERM or
-`ghwatch stop`.
+The daemon reports its build, a hash of its executable, in every
+snapshot. After a rebuild, the first TUI from the new binary sees an
+auto-started daemon from another build, stops it and starts its own,
+once per TUI. A daemon started by hand (`ghwatch -serve`, without
+`-auto`), in a tmux pane or under a service manager, is never
+restarted by a TUI: stop it yourself after a rebuild. While no daemon
+runs, nothing is polled, no notifications are sent, and `ghwatch status`
+shows the state as stale.
+
 Add `-idle-exit 10m` to make it exit after that long without clients. Only
 one daemon runs per user. A second one detects the first and exits.
 

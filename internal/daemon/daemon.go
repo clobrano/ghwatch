@@ -42,9 +42,11 @@ type Daemon struct {
 	// WatchEvery is how often the watchlist file is checked for changes.
 	WatchEvery time.Duration
 	// IdleExit makes the daemon exit once it has had no client for this
-	// long; 0 keeps it running. Auto-started daemons use AutoIdleExit, so
-	// an old daemon goes away with the last TUI (for example after a rebuild).
+	// long; 0 keeps it running.
 	IdleExit time.Duration
+	// Info is reported to clients in every snapshot: the daemon's build,
+	// and whether a client started it.
+	Info model.DaemonInfo
 
 	mu        sync.Mutex
 	snap      model.Snapshot
@@ -59,9 +61,6 @@ type Daemon struct {
 	// lastClient is when a client was last seen connected (loop only).
 	lastClient time.Time
 }
-
-// AutoIdleExit is the IdleExit of daemons started by clients.
-const AutoIdleExit = 10 * time.Second
 
 type fileStat struct {
 	mod  time.Time
@@ -110,6 +109,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	d.pollNow = make(chan struct{}, 1)
 	d.loadState()
+	d.snap.Daemon = d.Info
 	if _, err := d.reloadWatchlist(true); err != nil {
 		d.Log.Printf("watchlist: %v", err)
 	}

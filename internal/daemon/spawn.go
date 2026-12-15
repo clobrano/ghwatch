@@ -9,8 +9,9 @@ import (
 )
 
 // Spawn starts `ghwatch -serve` in the background, detached from the
-// caller's terminal and session, logging to the state directory. The
-// daemon exits AutoIdleExit after its last client disconnects.
+// caller's terminal and session, logging to the state directory. It
+// keeps running after its last client quits, to poll and notify, until
+// `ghwatch stop`; -auto tells it a client started it.
 func Spawn(paths config.Paths) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -24,7 +25,7 @@ func Spawn(paths config.Paths) error {
 		return err
 	}
 	defer logf.Close()
-	cmd := exec.Command(exe, "-serve", "-idle-exit", AutoIdleExit.String())
+	cmd := exec.Command(exe, "-serve", "-auto")
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
