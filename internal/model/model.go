@@ -254,7 +254,17 @@ type MyReview struct {
 	// submitted yet). Empty when the user has not reviewed the item.
 	State string    `json:"state,omitempty"`
 	At    time.Time `json:"at,omitzero"`
+	// Own is set when the user opened the item: GitHub takes only
+	// comments as reviews from a pull request's author.
+	Own bool `json:"own,omitempty"`
 }
+
+// Review verdicts, as GitHub's API names them.
+const (
+	ReviewApprove        = "APPROVE"
+	ReviewComment        = "COMMENT"
+	ReviewRequestChanges = "REQUEST_CHANGES"
+)
 
 // Reviewed reports whether the user submitted a review.
 func (r MyReview) Reviewed() bool { return r.State != "" && r.State != "pending" }

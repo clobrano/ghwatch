@@ -174,7 +174,7 @@ func buildQuery(ids []string) (string, error) {
 }
 
 const prSelection = `
-      number title url state merged headRefName headRefOid baseRefName
+      number title url state merged headRefName headRefOid baseRefName viewerDidAuthor
       author { login }
       labels(first: 20) { nodes { name color } }
       mergeQueueEntry { state position enqueuedAt estimatedTimeToMerge mergeQueue { url } }
@@ -218,7 +218,9 @@ type prNode struct {
 	HeadRefName string `json:"headRefName"`
 	HeadRefOid  string `json:"headRefOid"`
 	BaseRefName string `json:"baseRefName"`
-	Author      *struct {
+	// ViewerDidAuthor is set when the user opened the pull request.
+	ViewerDidAuthor bool `json:"viewerDidAuthor"`
+	Author          *struct {
 		Login string `json:"login"`
 	} `json:"author"`
 	Labels struct {
@@ -328,6 +330,7 @@ func (p *prNode) toItem(id, repo string) model.Item {
 		it.Checks = []model.Check{}
 	}
 	it.Threads = p.threads()
+	it.Review.Own = p.ViewerDidAuthor
 	if r := p.ViewerLatestReviewRequest; r != nil {
 		it.Review.Requested = true
 		if rr := r.RequestedReviewer; rr != nil && rr.Typename == "Team" {
@@ -525,6 +528,64 @@ func (Kind) Resolve(ctx context.Context, gh *github.Client, it model.Item, threa
 	}
 	return mutate(ctx, gh, `mutation($thread: ID!) { `+op+`(input: {threadId: $thread}) { thread { id isResolved } } }`,
 		map[string]any{"thread": thread})
+}
+
+// Review implements kind.Reviewer with GitHub's REST API. A pull request
+// has at most one pending review per user, only visible to that user: if
+// the user has one, it is submitted with the verdict and body (adding a
+// second review would fail), else a new review is created and submitted.
+func (Kind) Review(ctx context.Context, gh *github.Client, it model.Item, verdict, body string) (bool, error) {
+	switch verdict {
+	case model.ReviewApprove:
+	case model.ReviewComment, model.ReviewRequestChanges:
+		if strings.TrimSpace(body) == "" {
+			return false, fmt.Errorf("a review that comments or requests changes needs text")
+		}
+	default:
+		return false, fmt.Errorf("unknown review verdict %q", verdict)
+	}
+	owner, repo, number, err := Split(it.ID)
+	if err != nil {
+		return false, err
+	}
+	reviews := fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews", owner, repo, number)
+	in := map[string]string{"event": verdict}
+	if body != "" {
+		in["body"] = body
+	}
+	pending, err := pendingReview(ctx, gh, reviews)
+	if err != nil {
+		return false, err
+	}
+	if pending != 0 {
+		return true, gh.REST(ctx, http.MethodPost, fmt.Sprintf("%s/%d/events", reviews, pending), in, nil)
+	}
+	return false, gh.REST(ctx, http.MethodPost, reviews, in, nil)
+}
+
+// pendingReview returns the ID of the user's pending review at reviews
+// (a pull request's reviews URL), or 0 when there is none. Only its
+// author sees a pending review, so any listed is the user's.
+func pendingReview(ctx context.Context, gh *github.Client, reviews string) (int64, error) {
+	const perPage, maxPages = 100, 10
+	for page := 1; page <= maxPages; page++ {
+		var list []struct {
+			ID    int64  `json:"id"`
+			State string `json:"state"`
+		}
+		if err := gh.REST(ctx, http.MethodGet, fmt.Sprintf("%s?per_page=%d&page=%d", reviews, perPage, page), nil, &list); err != nil {
+			return 0, err
+		}
+		for _, r := range list {
+			if r.State == "PENDING" {
+				return r.ID, nil
+			}
+		}
+		if len(list) < perPage {
+			break
+		}
+	}
+	return 0, nil
 }
 
 // mutate runs a GraphQL mutation; any error in the response fails it.
