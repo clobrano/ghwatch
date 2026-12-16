@@ -96,7 +96,7 @@ again.
 
 After an upgrade there is nothing to do: a TUI that finds the daemon
 running another build of ghwatch restarts it, so it runs the new one.
-A daemon you run yourself (`ghwatch -serve`, say in a tmux window) is
+A daemon you run yourself (`ghwatch serve`, say in a tmux window) is
 never restarted by a TUI.
 
 ### Command line
