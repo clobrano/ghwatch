@@ -94,3 +94,19 @@ func TestListAndChecksOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestParseServe(t *testing.T) {
+	o, err := parseServe([]string{"-interval", "5m", "-idle-exit", "1h", "-auto"})
+	if err != nil || o != (serveOpts{interval: 5 * time.Minute, idleExit: time.Hour, auto: true}) {
+		t.Errorf("parseServe = %+v, %v", o, err)
+	}
+	if o, err := parseServe(nil); err != nil || o != (serveOpts{}) {
+		t.Errorf("no flags: %+v, %v", o, err)
+	}
+	if _, err := parseServe([]string{"extra"}); err == nil {
+		t.Error("an argument should be refused")
+	}
+	if _, err := parseServe([]string{"-bogus"}); err == nil {
+		t.Error("an unknown flag should be refused")
+	}
+}

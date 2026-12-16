@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/clobrano/ghwatch/internal/config"
 	"github.com/clobrano/ghwatch/internal/ipc"
 	"github.com/clobrano/ghwatch/internal/model"
 )
@@ -1749,5 +1750,26 @@ func TestSubmitReview(t *testing.T) {
 	keys(m, kEnter)
 	if m.confirmMsg != "Submit a review commenting on org/repo#123 (1 line)?" {
 		t.Errorf("confirm %q", m.confirmMsg)
+	}
+}
+
+func TestStaleDaemon(t *testing.T) {
+	on := Options{Build: "new", Config: config.Config{AutoStart: true}}
+	for _, tc := range []struct {
+		opts Options
+		d    model.DaemonInfo
+		want bool
+	}{
+		{on, model.DaemonInfo{Build: "old", Auto: true}, true},
+		{on, model.DaemonInfo{Build: "new", Auto: true}, false},                    // same build
+		{on, model.DaemonInfo{Build: "old"}, false},                                // started by hand
+		{on, model.DaemonInfo{Auto: true}, false},                                  // build unknown
+		{on, model.DaemonInfo{}, false},                                            // older daemon, or the demo
+		{Options{Build: "new"}, model.DaemonInfo{Build: "old", Auto: true}, false}, // auto-start off
+		{Options{Config: config.Config{AutoStart: true}}, model.DaemonInfo{Build: "old", Auto: true}, false},
+	} {
+		if got := staleDaemon(tc.opts, &model.Snapshot{Daemon: tc.d}); got != tc.want {
+			t.Errorf("%+v, %+v: %v, want %v", tc.opts, tc.d, got, tc.want)
+		}
 	}
 }

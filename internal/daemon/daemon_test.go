@@ -984,3 +984,32 @@ func TestReviewedByUser(t *testing.T) {
 		}
 	}
 }
+
+// TestDaemonInfo checks that the daemon's build and origin reach clients,
+// replacing those of an earlier daemon saved in the state.
+func TestDaemonInfo(t *testing.T) {
+	paths := testPaths(t)
+	paths.Ensure()
+	os.WriteFile(paths.Snapshot(), []byte(`{"schema":1,"daemon":{"build":"old","auto":true}}`), 0o600)
+	d := &Daemon{
+		Paths:    paths,
+		Config:   config.Config{Interval: time.Hour},
+		Kinds:    kind.NewRegistry(&fakePR{items: map[string]model.Item{}}),
+		Notifier: notify.Nop{},
+		Log:      log.New(io.Discard, "", 0),
+		Info:     model.DaemonInfo{Build: "abc"},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	var c *ipc.Client
+	for deadline := time.Now().Add(5 * time.Second); c == nil; time.Sleep(10 * time.Millisecond) {
+		c, _ = ipc.Dial(paths.Socket())
+		if time.Now().After(deadline) {
+			t.Fatal("daemon did not start")
+		}
+	}
+	defer c.Close()
+	waitFor(t, c, "daemon info", func(s *model.Snapshot) bool { return s.Daemon == model.DaemonInfo{Build: "abc"} })
+}

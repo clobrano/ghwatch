@@ -2,7 +2,7 @@
 // reports the state of every CI check.
 //
 //	ghwatch                  open the tabbed TUI
-//	ghwatch -serve           run the daemon in the foreground
+//	ghwatch serve            run the daemon in the foreground
 //	ghwatch add <PR>...      watch PRs (URL or owner/repo#number)
 //	ghwatch rm <PR>...       stop watching PRs
 //	ghwatch ls               list watched PRs
@@ -41,7 +41,7 @@ import (
 
 const usage = `Usage:
   ghwatch                     open the tabbed TUI
-  ghwatch -serve              run the daemon in the foreground
+  ghwatch serve [flags]       run the daemon in the foreground
   ghwatch stop                stop the running daemon
   ghwatch add <PR>...         watch PRs (URL or owner/repo#number)
   ghwatch rm <PR>...          stop watching PRs
@@ -50,8 +50,37 @@ const usage = `Usage:
   ghwatch checks <PR>         print the checks of a PR, fetched now
   ghwatch icons               show the icon sets, to pick one for config.toml
 
-Flags:
+Flags of serve:
+  -interval duration          poll interval (default from config.toml, 30m)
+  -idle-exit duration         exit after this long without clients (default: never)
 `
+
+// serveOpts are the flags of ghwatch serve.
+type serveOpts struct {
+	interval, idleExit time.Duration
+	auto               bool
+}
+
+// serveFlags registers the flags of ghwatch serve on fs.
+func serveFlags(fs *flag.FlagSet, o *serveOpts) {
+	fs.DurationVar(&o.interval, "interval", 0, "poll interval (default from config.toml, 30m)")
+	fs.DurationVar(&o.idleExit, "idle-exit", 0, "exit after this long without clients (0: never)")
+	fs.BoolVar(&o.auto, "auto", false, "set by the TUI when it starts the daemon, which it may then restart after an upgrade")
+}
+
+// parseServe parses the arguments of ghwatch serve.
+func parseServe(args []string) (serveOpts, error) {
+	var o serveOpts
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	serveFlags(fs, &o)
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	if fs.NArg() > 0 {
+		return o, fmt.Errorf("serve takes no arguments, got %q", fs.Args())
+	}
+	return o, nil
+}
 
 // kinds registers the item kinds compiled into ghwatch.
 func kinds() *kind.Registry { return kind.NewRegistry(pr.New()) }
@@ -59,14 +88,24 @@ func kinds() *kind.Registry { return kind.NewRegistry(pr.New()) }
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("ghwatch: ")
-	serve := flag.Bool("serve", false, "run the daemon in the foreground")
-	interval := flag.Duration("interval", 0, "poll interval for -serve (default from config, 30m)")
-	idleExit := flag.Duration("idle-exit", 0, "with -serve: exit after this long without clients (0: never)")
-	flag.Usage = func() {
-		fmt.Fprint(flag.CommandLine.Output(), usage)
-		flag.PrintDefaults()
-	}
+	// -serve and its flags, before ghwatch serve: still accepted, for
+	// tmux and service configs, and for older TUIs that start this binary.
+	serve := flag.Bool("serve", false, "run the daemon in the foreground (old spelling of ghwatch serve)")
+	var opts serveOpts
+	serveFlags(flag.CommandLine, &opts)
+	flag.Usage = func() { fmt.Fprint(flag.CommandLine.Output(), usage) }
 	flag.Parse()
+	args := flag.Args()
+	if len(args) > 0 && args[0] == "serve" {
+		o, err := parseServe(args[1:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		*serve, opts = true, o
+	}
 
 	paths := config.DefaultPaths()
 	// A first run leaves a commented config.toml to discover the settings.
@@ -79,8 +118,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if *interval > 0 {
-		cfg.Interval = *interval
+	if *serve && opts.interval > 0 {
+		cfg.Interval = opts.interval
 	}
 	if err := model.UseIcons(iconSet(cfg.Icons, os.Getenv)); err != nil {
 		log.Fatal(err)
@@ -89,15 +128,14 @@ func main() {
 	defer stop()
 
 	if *serve {
-		if err := runDaemon(ctx, paths, cfg, *idleExit); err != nil {
+		if err := runDaemon(ctx, paths, cfg, opts.idleExit, opts.auto); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	args := flag.Args()
 	if len(args) == 0 {
 		stop() // the TUI reads ctrl-c as a key
-		if err := tui.Run(context.Background(), tui.Options{Paths: paths, Config: cfg}); err != nil {
+		if err := tui.Run(context.Background(), tui.Options{Paths: paths, Config: cfg, Build: daemon.BuildID()}); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -128,11 +166,12 @@ func main() {
 	}
 }
 
-func runDaemon(ctx context.Context, paths config.Paths, cfg config.Config, idleExit time.Duration) error {
+func runDaemon(ctx context.Context, paths config.Paths, cfg config.Config, idleExit time.Duration, auto bool) error {
 	d := &daemon.Daemon{
 		Paths:    paths,
 		Config:   cfg,
 		IdleExit: idleExit,
+		Info:     model.DaemonInfo{Build: daemon.BuildID(), Auto: auto},
 		Kinds:    kinds(),
 		GH:       github.New(),
 		Log:      log.New(os.Stderr, "ghwatch: ", log.LstdFlags),
