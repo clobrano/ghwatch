@@ -69,13 +69,16 @@ can be swapped out.
   `internal/model` keeps the safe and ASCII sets to the allowed
   characters.
 
-- **Daemon lifetime**: a daemon auto-started by a TUI exits 10 seconds
-  after its last client disconnects (`-idle-exit 10s`). This keeps a
-  stale daemon from outliving a rebuild. It narrows goal 4
-  (notifications without the TUI open) to daemons started by hand:
-  `ghwatch -serve` without `-idle-exit` runs until stopped. The tmux
-  status line reads the state file and holds no connection, so it does
-  not keep the daemon alive.
+- **Daemon lifetime**: a daemon auto-started by a TUI keeps running after
+  its last client quits, until `ghwatch stop`, so goal 4 (notifications
+  without the TUI open) works without setup. It used to exit 10 seconds
+  after its last client, to keep a stale daemon from outliving a
+  rebuild; that is now handled by the build check: the daemon reports a
+  hash of its executable, and a TUI that finds an auto-started daemon
+  from another build stops it and starts its own, once per TUI (two
+  builds open together would otherwise take turns). A daemon started by
+  hand is never restarted, and `-idle-exit` is still there for whoever
+  wants a daemon that goes away with its clients.
 
 - **Dismissing a finished PR** is unwatching it (`d`). A merged or closed
   PR stays on the list with its final state until then, and is no longer

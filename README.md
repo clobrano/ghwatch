@@ -88,14 +88,16 @@ set -as terminal-features ',xterm-256color:RGB'
 
 ### Notifications without a TUI open
 
-ghwatch runs a small background process (the daemon) that polls GitHub for
-every open TUI. The TUI starts it, and it stops 10 seconds after the last
-TUI closes. To keep notifications and the tmux line live with no TUI open,
-run it yourself, for example in a tmux window:
+ghwatch runs a small background process (the daemon) that polls GitHub
+and sends the notifications. The first TUI you open starts it, and it
+keeps running after you quit, so notifications and the tmux line stay
+live with no TUI open. `ghwatch stop` stops it; the next TUI starts it
+again.
 
-```sh
-ghwatch -serve
-```
+After an upgrade there is nothing to do: a TUI that finds the daemon
+running another build of ghwatch restarts it, so it runs the new one.
+A daemon you run yourself (`ghwatch serve`, say in a tmux window) is
+never restarted by a TUI.
 
 ### Command line
 

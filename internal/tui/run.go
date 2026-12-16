@@ -24,6 +24,17 @@ import (
 type Options struct {
 	Paths  config.Paths
 	Config config.Config
+	// Build identifies this binary (daemon.BuildID): a daemon a client
+	// started from another build is restarted, to run this one.
+	Build string
+}
+
+// staleDaemon reports whether the daemon that sent s should be restarted
+// to run this build: one a client started (not one run by hand) from
+// another binary, typically before an upgrade, when auto-start is on.
+func staleDaemon(opts Options, s *model.Snapshot) bool {
+	return opts.Config.AutoStart && opts.Build != "" && s.Daemon.Auto &&
+		s.Daemon.Build != "" && s.Daemon.Build != opts.Build
 }
 
 type (
@@ -307,8 +318,11 @@ func (r *keyReader) suspender(fd int, out *os.File, cooked *termState) func() fu
 
 // connect keeps a connection to the daemon, reconnecting on its own. When
 // no daemon runs and auto-start is on, it spawns one (at most every 30s).
+// A daemon started from another build is restarted, once, so it runs this
+// one.
 func connect(ctx context.Context, opts Options, be *backend, events chan<- any) {
 	var lastSpawn time.Time
+	restarted := false
 	for ctx.Err() == nil {
 		c, err := ipc.Dial(opts.Paths.Socket())
 		if err != nil {
@@ -337,6 +351,18 @@ func connect(ctx context.Context, opts Options, be *backend, events chan<- any) 
 					return
 				case s, ok := <-c.Snapshots():
 					if !ok {
+						return
+					}
+					if !restarted && staleDaemon(opts, s) {
+						// Once only: two builds open at the same time would
+						// otherwise take turns restarting it.
+						restarted = true
+						c.Close()
+						events <- resultMsg{info: "restarting the daemon: it runs another build of ghwatch"}
+						if _, err := daemon.Stop(opts.Paths); err != nil && !errors.Is(err, daemon.ErrNotRunning) {
+							events <- resultMsg{err: fmt.Errorf("restart daemon: %w", err)}
+						}
+						lastSpawn = time.Time{}
 						return
 					}
 					events <- snapMsg(s)

@@ -482,6 +482,17 @@ type Snapshot struct {
 	// Dismissed are the IDs of auto-added items the user removed: they
 	// are not added again.
 	Dismissed []string `json:"dismissed,omitempty"`
+	// Daemon describes the daemon that wrote the snapshot.
+	Daemon DaemonInfo `json:"daemon,omitzero"`
+}
+
+// DaemonInfo identifies a running daemon to its clients.
+type DaemonInfo struct {
+	// Build identifies the daemon's binary (daemon.BuildID).
+	Build string `json:"build,omitempty"`
+	// Auto is set when a client started the daemon: clients from another
+	// build restart such a daemon, and leave one started by hand alone.
+	Auto bool `json:"auto,omitempty"`
 }
 
 // Find returns the item with the given ID, or nil.

@@ -22,6 +22,10 @@ changing the meaning of a field bumps `schema`.
   "dismissed": ["pr:org/repo#7"], // auto-added items you removed: not added again (omitted when none)
   "notice": "removed org/repo#7: no longer requests your review", // what the daemon did on its own (omitted when none)
   "notice_at": "…",           // when
+  "daemon": {                  // the daemon that wrote this
+    "build": "3f2a9c1b7d4e8a06", // its binary (a hash of the executable)
+    "auto": true               // started by a TUI (omitted when run by hand)
+  },
   "items": [{                  // watchlist order
     "kind": "pr",
     "id": "pr:org/repo#123",   // kind-namespaced, lower case
