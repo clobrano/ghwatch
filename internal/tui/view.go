@@ -72,12 +72,17 @@ func (m *Model) lines(w, h int) []line {
 		return m.helpPanel(w, h)
 	case modeEvents:
 		return overlay(w, h, "Notifications", m.eventsContent())
+	case modeSort:
+		return overlay(w, h, "Sort", m.sortContent())
 	case modeReview:
 		if it := m.current(); it != nil {
 			return overlay(w, h, "Review "+ref(*it), m.reviewContent(it))
 		}
 	}
-	out := []line{m.titleBar(w), m.tabBar(w), {{strings.Repeat("─", w), sBorder}}}
+	out := []line{m.titleBar(w), m.breadcrumb(w), {{strings.Repeat("─", w), sBorder}}}
+	if !m.inPR {
+		return m.listScreen(out, w, h)
+	}
 	// On a short screen the header's last rows (labels, alerts, comments)
 	// give way, so the list and the footer keep their place.
 	hdr := m.header(w)
@@ -103,6 +108,25 @@ func (m *Model) lines(w, h int) []line {
 		content = append(content, line{})
 	}
 	out = append(out, box(content, w, sBorder, "", false)...)
+	for len(out) < h-1 {
+		out = append(out, line{})
+	}
+	return append(out, m.footer(w))
+}
+
+// listScreen completes the PR list screen below its top lines: the boxed
+// list, where the selection is, and the footer.
+func (m *Model) listScreen(out []line, w, h int) []line {
+	rows := max(h-len(out)-1-1-3, 1) // footer, position line, box
+	var b []line
+	if m.mode == modeFind {
+		b = m.findPRsBody(w-2, rows)
+	} else {
+		b = m.listBody(w-2, rows)
+	}
+	content := append([]line{m.listHeader(w - 2)}, b[:min(len(b), rows)]...)
+	out = append(out, box(content, w, sBorder, "", false)...)
+	out = append(out, m.positionLine())
 	for len(out) < h-1 {
 		out = append(out, line{})
 	}
@@ -237,128 +261,6 @@ func (m *Model) titleBar(w int) line {
 		left = append(line{left[0]}, left[2:]...)
 	}
 	return spread(left, right, w)
-}
-
-// tabLabels builds the label of every tab.
-func (m *Model) tabLabels() []line {
-	items := m.items()
-	counts := map[string]int{}
-	common, best := "", 0
-	for _, it := range items {
-		counts[it.Repo]++
-		if counts[it.Repo] > best {
-			common, best = it.Repo, counts[it.Repo]
-		}
-	}
-	labels := make([]line, len(items))
-	for i, it := range items {
-		st := model.ItemState(it)
-		if it.HeadSHA == "" && it.Error == "" {
-			st = model.Pending
-		}
-		name := "#" + strconv.Itoa(it.Number)
-		if it.Number == 0 {
-			name = it.ID
-		} else if it.Repo != common {
-			_, short, _ := strings.Cut(it.Repo, "/")
-			name = short + name
-		}
-		if s := slug(it); s != "" {
-			name += " " + s
-		}
-		l := line{{"  " + strconv.Itoa(i+1) + ":", sMuted}, icon(st), {" " + name, sMuted}}
-		if it.HasAlerts() {
-			l = append(l, seg{" " + bellIcon, bellStyle(&it, sAccent)})
-		}
-		if it.Unseen {
-			l = append(l, seg{" " + unseenMark, sBold + sNew})
-		}
-		if n := it.NewComments(); n > 0 {
-			l = append(l, seg{fmt.Sprintf(" %s %d", commentMark(), n), sBold + sNew})
-		}
-		l = append(l, seg{"  ", ""})
-		if i == m.activeIdx {
-			// Like jira-tabbed-tui: bold white on the accent.
-			for j := range l {
-				l[j].style = bgAccent + sBold + sOnAccent
-			}
-			if !m.Color {
-				l[0].text = " [" + l[0].text[2:]
-				l[len(l)-1].text = "] "
-			}
-		}
-		labels[i] = l
-	}
-	return labels
-}
-
-// slug is a short name for a tab, from the branch or else the title.
-func slug(it model.Item) string {
-	src := it.Branch
-	if i := strings.LastIndexByte(src, '/'); i >= 0 {
-		src = src[i+1:]
-	}
-	if src == "" || src == "main" || src == "master" {
-		src = it.Title
-	}
-	words := strings.FieldsFunc(strings.ToLower(src), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
-	})
-	// Skip ticket numbers and leading noise words.
-	var keep []string
-	for _, w := range words {
-		if len(keep) == 0 && (isNumeric(w) || w == "fix" || w == "feat" || w == "chore" || w == "wip") {
-			continue
-		}
-		keep = append(keep, w)
-		if len(keep) == 2 {
-			break
-		}
-	}
-	return truncate(strings.Join(keep, "-"), 14)
-}
-
-func isNumeric(s string) bool {
-	_, err := strconv.Atoi(s)
-	return err == nil
-}
-
-func (m *Model) tabBar(w int) line {
-	labels := m.tabLabels()
-	if len(labels) == 0 {
-		return line{{" no watched items", sSecondary}}
-	}
-	width := func(from, to int) int { // cells for labels[from..to]
-		n := 0
-		for i := from; i <= to; i++ {
-			n += labels[i].width()
-		}
-		return n
-	}
-	start := 0
-	for start < m.activeIdx && width(start, m.activeIdx)+2 > w {
-		start++
-	}
-	var out line
-	used := 0
-	if start > 0 {
-		out = append(out, seg{"‹", sSecondary})
-		used++
-	}
-	for i := start; i < len(labels); i++ {
-		lw := labels[i].width()
-		reserve := 0
-		if i < len(labels)-1 {
-			reserve = 1
-		}
-		if used+lw+reserve > w && i > start {
-			out = append(out, seg{"›", sSecondary})
-			break
-		}
-		out = append(out, labels[i]...)
-		used += lw
-	}
-	return out
 }
 
 func (m *Model) header(w int) []line {
@@ -1039,16 +941,22 @@ type helpSection struct {
 // the PR, each list, notifications, then the panel itself.
 var helpSections = []helpSection{
 	{title: "Move", keys: []helpEntry{
+		{"enter", "open the PR (list)", ""},
+		{"esc", "back to the PR list", ""},
 		{"h l", "prev / next PR (gT gt)", ""},
-		{"1 – 9", "PR tab N", ""},
 		{"j k", "next / prev line", ""},
 		{"gg G", "first / last line", ""},
 		{"zz zt zb", "center / top / bottom", ""},
 		{"v", "comments ⇄ checks", ""},
-		{"/", "find a thread or job", ""},
+		{"/", "find in the list", ""},
+	}},
+	{title: "PR list", list: "prs", keys: []helpEntry{
+		{"s", "sort: name, title, author", ""},
+		{"J K", "next / prev group", ""},
+		{"R", "re-run failed jobs", ""},
 	}},
 	{title: "This PR", keys: []helpEntry{
-		{"s", "submit a review", ""},
+		{"s", "submit a review (in a PR)", ""},
 		{"o", "open on GitHub", ""},
 		{"y", "copy its URL", ""},
 		{"p", "poll now", ""},
@@ -1115,7 +1023,16 @@ func (m *Model) legend() []helpSection {
 			state(model.Queued, "in the merge queue"),
 			state(model.Merged, "merged"),
 			state(model.Closed, "closed"),
-			{"tab icon", "state of the required checks", sBold + sMuted},
+			{"PR icon", "state of the required checks", sBold + sMuted},
+			{model.Failed.Icon() + "2 " + model.Passed.Icon() + "5", "CI column: jobs per state", sBold + sMuted},
+		}},
+		{title: "Your review (Rev)", keys: []helpEntry{
+			{"?", "requested from you", sBold + sNew},
+			{model.Passed.Icon(), "you approved", sBold + sGreen},
+			{model.Failed.Icon(), "you requested changes", sBold + sRed},
+			{commentMark(), "you commented", sBold + sMuted},
+			{model.Pending.Icon(), "draft, not submitted", sBold + sYellow},
+			{model.Skipped.Icon(), "your review was dismissed", sBold + sMuted},
 		}},
 		{title: "Marks", keys: []helpEntry{
 			{unseenMark, "PR changed, or new comment", sBold + sNew},
@@ -1278,6 +1195,16 @@ func (m *Model) footer(w int) line {
 		}
 	case m.snap != nil && m.snap.Stale && m.snap.Error != "":
 		left = line{{"  ! " + m.snap.Error, sYellow}}
+	case !m.inPR:
+		hs := append([]hint(nil), listHints...)
+		if l := m.sortLabel(); l != "" {
+			for i := range hs {
+				if hs[i].key == "s" {
+					hs[i].label = "sort (" + l + ")"
+				}
+			}
+		}
+		left = fitHints(w-right.width()-1, hs)
 	default:
 		left = hintLine(w-right.width()-1, m.view, m.view == viewComments && m.inThread())
 	}
@@ -1294,7 +1221,8 @@ var footerHints = []struct {
 	// inThread: shown only while the cursor is inside an expanded thread.
 	inThread bool
 }{
-	{"h/l", "PR", "", 2, false},
+	{"esc", "list", "", 2, false},
+	{"h/l", "PR", "", 9, false},
 	{"j/k", "job", "line", 3, false},
 	{"J/K", "", "next/prev comment", 4, true},
 	{"enter", "open", "", 1, false},
@@ -1305,29 +1233,61 @@ var footerHints = []struct {
 	{"?", "help", "", 0, false},
 }
 
+// hint is a footer key hint; drop is the order in which it gives way on
+// narrow screens (higher first; 0 always stays).
+type hint struct {
+	key, label string
+	drop       int
+}
+
+// listHints are the footer hints of the PR list.
+var listHints = []hint{
+	{"j/k", "move", 3},
+	{"enter", "open", 0},
+	{"s", "sort", 4},
+	{"/", "find", 2},
+	{"n", "alerts", 5},
+	{"a", "add", 6},
+	{"d", "unwatch", 7},
+	{"?", "help", 0},
+}
+
 // hintLine renders as many footer hints as fit in w cells, for the list
-// shown: keys in the accent, what they do in grey.
+// shown in a PR's view.
 func hintLine(w, view int, inThread bool) line {
-	keep := make([]bool, len(footerHints))
+	var hs []hint
+	for _, h := range footerHints {
+		if h.label == "" && view != viewComments || h.inThread && !inThread {
+			continue
+		}
+		label := h.label
+		if view == viewComments && h.comments != "" {
+			label = h.comments
+		}
+		hs = append(hs, hint{h.key, label, h.drop})
+	}
+	return fitHints(w, hs)
+}
+
+// fitHints renders as many of hs as fit in w cells: keys in the accent,
+// what they do in grey.
+func fitHints(w int, hs []hint) line {
+	keep := make([]bool, len(hs))
 	for i := range keep {
 		keep[i] = true
 	}
 	build := func() line {
 		l := line{{"  ", ""}}
 		first := true
-		for i, h := range footerHints {
-			if !keep[i] || h.label == "" && view != viewComments || h.inThread && !inThread {
+		for i, h := range hs {
+			if !keep[i] {
 				continue
 			}
 			if !first {
 				l = append(l, seg{" · ", sDim})
 			}
 			first = false
-			label := h.label
-			if view == viewComments && h.comments != "" {
-				label = h.comments
-			}
-			l = append(l, seg{h.key, sBold + sAccent}, seg{" " + label, sSecondary})
+			l = append(l, seg{h.key, sBold + sAccent}, seg{" " + h.label, sSecondary})
 		}
 		return l
 	}
@@ -1337,8 +1297,8 @@ func hintLine(w, view int, inThread bool) line {
 		}
 		// Drop the hint that gives way first among those still shown.
 		worst := -1
-		for i, h := range footerHints {
-			if keep[i] && h.drop > 0 && (worst < 0 || h.drop > footerHints[worst].drop) {
+		for i, h := range hs {
+			if keep[i] && h.drop > 0 && (worst < 0 || h.drop > hs[worst].drop) {
 				worst = i
 			}
 		}

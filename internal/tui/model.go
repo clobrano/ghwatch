@@ -38,6 +38,7 @@ const (
 	modeHelp
 	modeConfirm
 	modeReview
+	modeSort
 )
 
 // Model is the TUI state. It is not safe for concurrent use: the event
@@ -51,10 +52,13 @@ type Model struct {
 	snap      *model.Snapshot
 	connected bool
 
-	active    string               // ID of the active tab
-	activeIdx int                  // its index, to stay in place if it disappears
-	sel       map[string]selection // selected check per item
-	top       map[string]int       // first visible check per item
+	active    string // ID of the selected PR
+	activeIdx int    // its index, to stay in place if it disappears
+	// inPR is set while the selected PR's view is shown, instead of the
+	// PR list.
+	inPR bool
+	sel  map[string]selection // selected check per item
+	top  map[string]int       // first visible check per item
 
 	mode       mode
 	input      []rune
@@ -63,9 +67,14 @@ type Model struct {
 	confirmMsg string
 	confirmCmd ipc.Command
 	pendingG   bool
-	pendingZ   bool   // z pressed: zz, zt and zb scroll the list
-	reviewSel  int    // selected verdict in the review panel
-	align      string // "z", "t" or "b": scroll on the next frame
+	pendingZ   bool // z pressed: zz, zt and zb scroll the list
+	reviewSel  int  // selected verdict in the review panel
+	sortSel    int  // selected field in the sort picker
+	// sortField and sortDesc order the PR list inside its groups: by
+	// watchlist order (""), name, title or author.
+	sortField string
+	sortDesc  bool
+	align     string // "z", "t" or "b": scroll on the next frame
 
 	flash      string
 	flashErr   bool
@@ -115,11 +124,11 @@ func NewModel(b Backend) *Model {
 	return &Model{backend: b, now: time.Now, sel: map[string]selection{}, csel: map[string]selection{}, top: map[string]int{}, Color: true, view: viewComments}
 }
 
-// markSeen tells the daemon the user looked at the active PR: any key
-// pressed while its tab is active counts.
+// markSeen tells the daemon the user looked at the selected PR: any key
+// pressed while its view is shown counts.
 func (m *Model) markSeen() {
 	it := m.current()
-	if it == nil || !it.Unseen || !m.connected || m.quit {
+	if it == nil || !m.inPR || !it.Unseen || !m.connected || m.quit {
 		return
 	}
 	if m.seenSent == nil {
@@ -162,7 +171,7 @@ func (m *Model) SetSnapshot(s *model.Snapshot) {
 	}
 	items := m.items()
 	if len(items) == 0 {
-		m.active, m.activeIdx = "", 0
+		m.active, m.activeIdx, m.inPR = "", 0, false
 		return
 	}
 	for i, it := range items {
@@ -171,7 +180,13 @@ func (m *Model) SetSnapshot(s *model.Snapshot) {
 			return
 		}
 	}
-	// The active item is gone (or none yet): stay at the same position.
+	// The selected PR is gone: back to the list, at the same position. On
+	// the first snapshot, the list starts at its top row.
+	if m.active == "" {
+		m.activeIdx = m.order()[0]
+	} else {
+		m.inPR = false
+	}
 	m.activeIdx = min(max(m.activeIdx, 0), len(items)-1)
 	m.active = items[m.activeIdx].ID
 }
@@ -338,6 +353,10 @@ func (m *Model) moveCheck(delta int) {
 
 // move moves the selection in the list shown.
 func (m *Model) move(delta int) {
+	if !m.inPR {
+		m.stepPR(delta)
+		return
+	}
 	if m.view == viewComments {
 		m.moveThread(delta, false)
 	} else {
@@ -408,6 +427,8 @@ func (m *Model) Key(k string) {
 		m.keyEvents(k)
 	case modeReview:
 		m.keyReview(k)
+	case modeSort:
+		m.keySort(k)
 	case modeHelp:
 		// tab flips between the keys and the legend; any other key closes.
 		switch k {
@@ -431,9 +452,9 @@ func (m *Model) keyNormal(k string) {
 		m.pendingG = false
 		switch k {
 		case "t":
-			m.setActive((m.activeIdx + 1) % max(len(m.items()), 1))
+			m.stepPR(1)
 		case "T":
-			m.setActive((m.activeIdx - 1 + len(m.items())) % max(len(m.items()), 1))
+			m.stepPR(-1)
 		case "g":
 			m.move(-1 << 20)
 		}
@@ -446,19 +467,28 @@ func (m *Model) keyNormal(k string) {
 		}
 		return
 	}
+	if !m.inPR && !listKeys[k] {
+		return // keys of a PR's view do nothing on the list
+	}
 	switch k {
 	case "q", kCtrlC:
 		m.quit = true
+	case kEnter:
+		if !m.inPR {
+			m.openPR()
+			return
+		}
+		m.openSelected()
+	case kEsc:
+		m.inPR = false
 	case "h", kLeft, kShiftTab:
-		m.setActive(m.activeIdx - 1)
+		m.stepPR(-1)
 	case "l", kRight, kTab:
-		m.setActive(m.activeIdx + 1)
+		m.stepPR(1)
 	case "g":
 		m.pendingG = true
 	case "z":
 		m.pendingZ = true
-	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		m.setActive(int(k[0] - '1'))
 	case "j", kDown:
 		m.move(1)
 	case "k", kUp:
@@ -480,9 +510,12 @@ func (m *Model) keyNormal(k string) {
 		if k == "K" {
 			delta = -1
 		}
-		if m.view == viewComments {
+		switch {
+		case !m.inPR:
+			m.stepPRGroup(delta)
+		case m.view == viewComments:
 			m.moveThread(delta, true)
-		} else {
+		default:
 			m.moveGroup(delta)
 		}
 	case "e":
@@ -490,14 +523,6 @@ func (m *Model) keyNormal(k string) {
 			m.toggleThread()
 		} else {
 			m.setFlash("e expands a comment thread: press v to see them", true)
-		}
-	case kEnter:
-		if m.view == viewComments {
-			if l := m.selectedLink(); l != "" {
-				m.open(l)
-			}
-		} else if _, c := m.selected(); c != nil {
-			m.open(c.URL)
 		}
 	case "o":
 		if it := m.current(); it != nil {
@@ -560,6 +585,10 @@ func (m *Model) keyNormal(k string) {
 	case "p":
 		m.send(ipc.Command{Op: ipc.OpPoll})
 	case "s":
+		if !m.inPR {
+			m.openSort() // on the list, s sorts it, like jira-tabbed-tui
+			return
+		}
 		if it := m.current(); it != nil {
 			if !m.connected {
 				m.setFlash("disconnected from the daemon; try again when connected", true)
@@ -574,7 +603,7 @@ func (m *Model) keyNormal(k string) {
 			m.setFlash("r replies to a comment thread: press v to see them", true)
 		}
 	case "R":
-		if m.view == viewComments {
+		if m.inPR && m.view == viewComments {
 			m.resolve()
 		} else if it := m.current(); it != nil {
 			if _, failed := model.Progress(it.Checks); failed == 0 {
@@ -587,6 +616,27 @@ func (m *Model) keyNormal(k string) {
 		m.mode, m.input, m.findSel = modeFind, nil, 0
 	case "?":
 		m.mode, m.helpPage = modeHelp, 0
+	}
+}
+
+// listKeys are the keys that work on the PR list: moving, opening, and
+// those acting on the selected PR as a whole.
+var listKeys = map[string]bool{
+	"q": true, kCtrlC: true, kEnter: true, "g": true, "z": true,
+	"j": true, "k": true, kDown: true, kUp: true, kPgDown: true, kPgUp: true,
+	"G": true, kEnd: true, kHome: true, "J": true, "K": true,
+	"o": true, "y": true, "n": true, "m": true, "c": true, "N": true,
+	"a": true, "d": true, "p": true, "s": true, "R": true, "/": true, "?": true,
+}
+
+// openSelected opens the selected comment, or job, in the browser.
+func (m *Model) openSelected() {
+	if m.view == viewComments {
+		if l := m.selectedLink(); l != "" {
+			m.open(l)
+		}
+	} else if _, c := m.selected(); c != nil {
+		m.open(c.URL)
 	}
 }
 
@@ -626,6 +676,9 @@ func (m *Model) reply() {
 
 // listName names the list shown, as help sections do.
 func (m *Model) listName() string {
+	if !m.inPR {
+		return "prs"
+	}
 	if m.view == viewComments {
 		return "comments"
 	}
@@ -801,6 +854,13 @@ func (m *Model) keyFind(k string) {
 	before := string(m.input)
 	m.keyInput(k, func(string) {
 		it := m.current()
+		if !m.inPR {
+			order, matches := m.findPRs()
+			if len(matches) > 0 {
+				m.setActive(order[matches[min(m.findSel, len(matches)-1)]])
+			}
+			return
+		}
 		if m.view == viewComments {
 			ts, matches := m.findThreads()
 			if it != nil && len(matches) > 0 {

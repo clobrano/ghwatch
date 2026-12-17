@@ -27,6 +27,9 @@ Set CursorBlink false
 Hide
 Type "export PS1='$ ' D=$(mktemp -d)" Enter
 Type "export XDG_CONFIG_HOME=$D/c XDG_STATE_HOME=$D/s XDG_RUNTIME_DIR=$D/r BROWSER=true PATH=$D:$PATH" Enter
+# An empty config.toml: ghwatch would otherwise write its commented
+# default on the first run, and say so on the terminal.
+Type "mkdir -p $D/c/ghwatch && touch $D/c/ghwatch/config.toml" Enter
 Type "go build -o $D/ghwatch ./cmd/ghwatch && go build -o $D/demo ./docs/demo && echo build-$((1+1))-ok" Enter
 Wait+Screen /build-2-ok/
 # The story clock starts with the demo daemon: keep the next steps quick.
@@ -37,41 +40,54 @@ Show
 # Story time in brackets: the scripted events happen at 5s (a new
 # comment), 13s (a job fails), 16s, 25s and 34s (the merge queue).
 
-# #123 opens on its comments; a reviewer replies in a code thread. [~1s]
+# The PR list, grouped by status; a reviewer comments on #123 [5s] and
+# the list marks and counts it. [~1s]
 Type "ghwatch" Sleep 400ms Enter
 Sleep 5.5s
 
-# Expand the thread: the code it is about, then the comments. j/k move
-# a line, J/K jump to the next comment, down to the new one. [~7s]
-Type "k" Sleep 700ms
-Type "e" Sleep 2s
-Type "j" Sleep 400ms
-Type "j" Sleep 400ms
-Type "J" Sleep 900ms
-Type "J" Sleep 2s
+# Open #123 on its comments. Expand the thread: the code it is about,
+# then the comments; j/k move a line, J/K jump to the next comment, down
+# to the new one. [~6s]
+Enter Sleep 1.2s
+Type "k" Sleep 400ms
+Type "e" Sleep 1.4s
+Type "j" Sleep 300ms
+Type "j" Sleep 300ms
+Type "J" Sleep 700ms
+Type "J" Sleep 1.2s
 
 # The checks: e2e-aws-ovn fails and moves to the Failed group. [~12s]
 Type "v" Sleep 3.5s
 # Alerts on for the PR.
 Type "n" Sleep 2s
 
-# #131 is in the merge queue; enter opens the queue page. [~18s]
-Type "l" Sleep 2.5s
+# l l: past infra#58 to #131, now in the Queued group; enter opens the
+# queue page.
+Type "l" Sleep 300ms
+Type "l" Sleep 2.2s
 Enter Sleep 2s
 
 # Notification settings.
 Type "N" Sleep 2.5s
-Escape Sleep 3.5s
+Escape Sleep 3s
 
 # Keys, then the legend. [~29s]
 Type "?" Sleep 2.5s
-Tab Sleep 3.5s
+Tab Sleep 3s
 Type "x" Sleep 1s
 
-# infra#58 was added because your review is requested: the review row
-# says so, and that you commented. #131 merges meanwhile [34s].
-Type "4" Sleep 4.5s
-Type "q" Sleep 500ms
+# Back to the list: #131 has merged [34s] and moved to Merged; infra#58 shows
+# your review is requested (?), and that you commented.
+Escape Sleep 3s
 
+# s sorts the list, inside each group: by title, infra#58 ("Add …") comes
+# before #123, and #140 ("Document …") before #131.
+Type "s" Sleep 1.2s
+Type "j" Sleep 400ms
+Type "j" Sleep 600ms
+Enter Sleep 3.5s
+
+# The GIF ends on the sorted list: quit out of sight.
 Hide
+Type "q" Sleep 500ms
 Type "pkill -f $D/demo; rm -rf $D" Enter

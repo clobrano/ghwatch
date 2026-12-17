@@ -1,7 +1,7 @@
 // Command ghwatch watches a hand-picked set of GitHub pull requests and
 // reports the state of every CI check.
 //
-//	ghwatch                  open the tabbed TUI
+//	ghwatch                  open the TUI: the list of watched PRs
 //	ghwatch serve            run the daemon in the foreground
 //	ghwatch add <PR>...      watch PRs (URL or owner/repo#number)
 //	ghwatch rm <PR>...       stop watching PRs
@@ -40,7 +40,7 @@ import (
 )
 
 const usage = `Usage:
-  ghwatch                     open the tabbed TUI
+  ghwatch                     open the TUI: the list of watched PRs
   ghwatch serve [flags]       run the daemon in the foreground
   ghwatch stop                stop the running daemon
   ghwatch add <PR>...         watch PRs (URL or owner/repo#number)

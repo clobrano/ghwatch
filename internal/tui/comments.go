@@ -268,7 +268,7 @@ func (m *Model) moveThread(delta int, heads bool) {
 // key pressed while its tab is active counts, as for the unseen mark.
 func (m *Model) markRead() {
 	it := m.current()
-	if it == nil || it.NewComments() == 0 || !m.connected || m.quit {
+	if it == nil || !m.inPR || it.NewComments() == 0 || !m.connected || m.quit {
 		return
 	}
 	last := it.LatestComment()
