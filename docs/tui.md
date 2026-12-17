@@ -31,9 +31,17 @@ comments.
 Under the list, `PR 3 of 12` says where the selection is.
 
 The keys that act on a PR as a whole work on the selected row: `o`, `y`,
-`n`, `m`, `c`, `d`, `s`, `R` (re-run failed CI), and `a`, `p`, `N`. `J`/`K`
+`n`, `m`, `c`, `d`, `R` (re-run failed CI), and `a`, `p`, `N`. `J`/`K`
 jump between groups, `/` finds a PR by name, title, author or branch.
 Moving over a PR on the list does not mark it seen: opening it does.
+
+`s` on the list sorts it, like jira-tabbed-tui's: a picker offers
+watchlist order (the default), name (`repo#N`, numbers by value), title
+and author, ignoring case. Choosing the current order again flips its
+direction. The groups stay where they are; only the PRs inside each are
+reordered, and `h`/`l` in a PR's view follow the same order. The footer
+says how the list is sorted (`s sort (title ↑)`). The order lasts until
+you quit. Inside a PR's view, `s` submits a review instead.
 
 ## A PR's view
 
@@ -157,7 +165,7 @@ GitHub, and a commit status (such as Prow) opens its target URL.
 | `J` / `K` | next / previous comment in an expanded thread (thread when folded); in the checks list, next / previous group |
 | `r` | (comments) reply in the selected thread; on the conversation, comment on the PR |
 | `R` | (comments) resolve or unresolve the selected thread; (checks) re-run failed CI |
-| `s` | submit a review of the PR: approve, comment or request changes |
+| `s` | (PR list) sort the list: by name, title or author; (PR view) submit a review of the PR: approve, comment or request changes |
 | `/` | find a job, or a thread by file, author or text (ignores case); `enter` selects it |
 | `j` / `k`, `gg` / `G` | move one line: a job, a thread, or a line of an expanded thread's comments |
 | `zz` / `zt` / `zb` | scroll so the cursor line is in the middle, at the top or at the bottom of the list, as in vim |

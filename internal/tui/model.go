@@ -38,6 +38,7 @@ const (
 	modeHelp
 	modeConfirm
 	modeReview
+	modeSort
 )
 
 // Model is the TUI state. It is not safe for concurrent use: the event
@@ -66,9 +67,14 @@ type Model struct {
 	confirmMsg string
 	confirmCmd ipc.Command
 	pendingG   bool
-	pendingZ   bool   // z pressed: zz, zt and zb scroll the list
-	reviewSel  int    // selected verdict in the review panel
-	align      string // "z", "t" or "b": scroll on the next frame
+	pendingZ   bool // z pressed: zz, zt and zb scroll the list
+	reviewSel  int  // selected verdict in the review panel
+	sortSel    int  // selected field in the sort picker
+	// sortField and sortDesc order the PR list inside its groups: by
+	// watchlist order (""), name, title or author.
+	sortField string
+	sortDesc  bool
+	align     string // "z", "t" or "b": scroll on the next frame
 
 	flash      string
 	flashErr   bool
@@ -421,6 +427,8 @@ func (m *Model) Key(k string) {
 		m.keyEvents(k)
 	case modeReview:
 		m.keyReview(k)
+	case modeSort:
+		m.keySort(k)
 	case modeHelp:
 		// tab flips between the keys and the legend; any other key closes.
 		switch k {
@@ -577,6 +585,10 @@ func (m *Model) keyNormal(k string) {
 	case "p":
 		m.send(ipc.Command{Op: ipc.OpPoll})
 	case "s":
+		if !m.inPR {
+			m.openSort() // on the list, s sorts it, like jira-tabbed-tui
+			return
+		}
 		if it := m.current(); it != nil {
 			if !m.connected {
 				m.setFlash("disconnected from the daemon; try again when connected", true)

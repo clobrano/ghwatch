@@ -54,16 +54,137 @@ func prState(it model.Item) model.State {
 	return model.ItemState(it)
 }
 
+// Sort fields of the PR list, in the sort picker's order. The first,
+// watchlist order, is the default.
+var sortFields = []struct{ id, label string }{
+	{"", "watchlist order"},
+	{"name", "name (repo#N)"},
+	{"title", "title"},
+	{"author", "author"},
+}
+
+// sortKey is what the list sorts it by, for a sort field: lower case, so
+// the order ignores case; numbers by value.
+func sortKey(it model.Item, field string, items []model.Item) string {
+	switch field {
+	case "name":
+		// Pad the number, so #9 comes before #10.
+		name := prName(it, items)
+		if i := strings.LastIndexByte(name, '#'); i >= 0 {
+			name = fmt.Sprintf("%s#%010s", name[:i], name[i+1:])
+		}
+		return strings.ToLower(name)
+	case "title":
+		return strings.ToLower(it.Title)
+	case "author":
+		return strings.ToLower(it.Author)
+	}
+	return ""
+}
+
 // order returns the indexes of the snapshot's items in list order: by
-// group, then in watchlist order.
+// group, then by the sort field (watchlist order by default), ties in
+// watchlist order.
 func (m *Model) order() []int {
 	items := m.items()
 	out := make([]int, len(items))
 	for i := range out {
 		out[i] = i
 	}
-	sort.SliceStable(out, func(a, b int) bool { return prGroup(items[out[a]]) < prGroup(items[out[b]]) })
+	sort.SliceStable(out, func(a, b int) bool {
+		ia, ib := items[out[a]], items[out[b]]
+		if ga, gb := prGroup(ia), prGroup(ib); ga != gb {
+			return ga < gb
+		}
+		if m.sortField == "" {
+			if m.sortDesc {
+				return out[a] > out[b]
+			}
+			return false
+		}
+		ka, kb := sortKey(ia, m.sortField, items), sortKey(ib, m.sortField, items)
+		if m.sortDesc {
+			return ka > kb
+		}
+		return ka < kb
+	})
 	return out
+}
+
+// sortLabel says how the list is sorted, for the footer: "" for the
+// default, else e.g. "title ↑".
+func (m *Model) sortLabel() string {
+	if m.sortField == "" && !m.sortDesc {
+		return ""
+	}
+	name := "watchlist"
+	if m.sortField != "" {
+		name = m.sortField
+	}
+	if m.sortDesc {
+		return name + " ↓"
+	}
+	return name + " ↑"
+}
+
+// openSort opens the sort picker on the current sort field.
+func (m *Model) openSort() {
+	m.mode, m.sortSel = modeSort, 0
+	for i, f := range sortFields {
+		if f.id == m.sortField {
+			m.sortSel = i
+		}
+	}
+}
+
+// keySort handles the sort picker: choosing the current field again flips
+// the direction, like jira-tabbed-tui's.
+func (m *Model) keySort(k string) {
+	switch k {
+	case "j", kDown, kTab:
+		m.sortSel = (m.sortSel + 1) % len(sortFields)
+	case "k", kUp, kShiftTab:
+		m.sortSel = (m.sortSel - 1 + len(sortFields)) % len(sortFields)
+	case kEnter, " ":
+		f := sortFields[m.sortSel].id
+		if f == m.sortField {
+			m.sortDesc = !m.sortDesc
+		} else {
+			m.sortField, m.sortDesc = f, false
+		}
+		m.mode = modeNormal
+	case kEsc, "q", "s":
+		m.mode = modeNormal
+	}
+}
+
+// sortContent is the sort picker panel.
+func (m *Model) sortContent() []line {
+	const rowW = 36
+	out := []line{
+		{{"Sort the PRs inside each group.", sMuted}},
+		{{"The current order again flips its direction.", sMuted}},
+		{},
+	}
+	for i, f := range sortFields {
+		label := f.label
+		if f.id == m.sortField {
+			if m.sortDesc {
+				label += "  ↓"
+			} else {
+				label += "  ↑"
+			}
+		}
+		l := line{{"  ", ""}, {label, sText}}
+		if i == m.sortSel {
+			l = line{{"› ", sAccent + sBold}, {label, sBold + sStrong}}
+			if m.Color {
+				l = withStyle(fill(l, rowW, ""), bgSoft)
+			}
+		}
+		out = append(out, l)
+	}
+	return append(out, line{}, line{{"j/k move · enter choose · esc close", sSecondary}})
 }
 
 // listPos is the selected PR's position in the list.
