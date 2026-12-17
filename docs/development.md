@@ -129,7 +129,7 @@ does not fall back to it on its own for these private-use characters.
 | `internal/daemon` | poll loop, differ, shared state, watchlist reload, snapshot writer, single-instance lock |
 | `internal/ipc` | Unix socket server/client, NDJSON messages, per-client queues |
 | `internal/notify` | notifier interface; desktop (notify-send) and exec implementations |
-| `internal/tui` | tabbed TUI (raw terminal, no third-party dependency) |
+| `internal/tui` | the TUI: PR list and PR view (raw terminal, no third-party dependency) |
 | `internal/watchlist`, `internal/config`, `internal/browser` | files, settings, links and clipboard |
 
 ## Extending
