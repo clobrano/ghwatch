@@ -11,35 +11,39 @@ import (
 )
 
 // The PR list is the home screen: one row per watched PR, grouped by
-// state, like jira-tabbed-tui's issue list. enter opens the selected PR's
+// status, like jira-tabbed-tui's issue list. enter opens the selected PR's
 // view, esc comes back.
 
-// PR list groups, in display order.
+// PR list groups, in display order: by the PR's own status, not its CI
+// (each row shows that).
 const (
-	prFailed = iota
-	prRunning
+	prOpen = iota
 	prQueued
-	prPassed
-	prDone
+	prMerged
+	prClosed
 )
 
-var prGroupNames = [...]string{"Failed", "Running", "Queued", "Passed", "Done"}
+var prGroupNames = [...]string{"Open", "Queued", "Merged", "Closed"}
 
-var prGroupStyles = [...]string{sRed, sYellow, sBlue, sGreen, sSecondary}
+// prGroupStyle is a group header's style: the color of the PR state chip
+// (OPEN, MERGED, CLOSED), blue for the merge queue. A function, as the
+// styles are set by the theme at startup.
+func prGroupStyle(g int) string {
+	return [...]string{sGreen, sBlue, sMagenta, sRed}[g]
+}
 
-// prGroup puts a PR in its list group, by the state its icon shows.
+// prGroup puts a PR in its list group, by its status: open, waiting in
+// the merge queue, merged or closed.
 func prGroup(it model.Item) int {
-	switch prState(it) {
-	case model.Failed:
-		return prFailed
-	case model.Queued:
+	switch {
+	case it.Lifecycle == model.LifeMerged:
+		return prMerged
+	case it.Lifecycle == model.LifeClosed:
+		return prClosed
+	case it.MergeQueue != nil:
 		return prQueued
-	case model.Passed, model.Skipped, model.Cancelled:
-		return prPassed
-	case model.Merged, model.Closed:
-		return prDone
 	}
-	return prRunning
+	return prOpen
 }
 
 // prState is the state a PR's icon shows: pending until its first poll.
@@ -361,7 +365,7 @@ func (m *Model) listBody(w, rows int) []line {
 	c := m.listColumns(w)
 	out, _, _ := m.groupedRows("\x00list", groups, sel, 0, -1, rows,
 		func(g, n int) line {
-			return line{{" " + prGroupNames[g], prGroupStyles[g] + sBold}, {" · " + strconv.Itoa(n), sSecondary}}
+			return line{{" " + prGroupNames[g], prGroupStyle(g) + sBold}, {" · " + strconv.Itoa(n), sSecondary}}
 		},
 		func(p int) []line {
 			return []line{fill(m.prRow(&items[order[p]], p == sel, c), w, "")}

@@ -37,7 +37,7 @@ Show
 # Story time in brackets: the scripted events happen at 5s (a new
 # comment), 13s (a job fails), 16s, 25s and 34s (the merge queue).
 
-# The PR list, grouped by state; a reviewer comments on #123 [5s] and
+# The PR list, grouped by status; a reviewer comments on #123 [5s] and
 # the list marks and counts it. [~1s]
 Type "ghwatch" Sleep 400ms Enter
 Sleep 5.5s
@@ -58,8 +58,10 @@ Type "v" Sleep 3.5s
 # Alerts on for the PR.
 Type "n" Sleep 2s
 
-# l: the next PR, #131, in the merge queue; enter opens the queue page.
-Type "l" Sleep 2.5s
+# l l: past infra#58 to #131, now in the Queued group; enter opens the
+# queue page.
+Type "l" Sleep 300ms
+Type "l" Sleep 2.2s
 Enter Sleep 2s
 
 # Notification settings.
@@ -71,7 +73,7 @@ Type "?" Sleep 2.5s
 Tab Sleep 3s
 Type "x" Sleep 1s
 
-# Back to the list: #131 has merged [34s] and moved to Done; infra#58 shows
+# Back to the list: #131 has merged [34s] and moved to Merged; infra#58 shows
 # your review is requested (?), and that you commented.
 Escape Sleep 5s
 Type "q" Sleep 500ms

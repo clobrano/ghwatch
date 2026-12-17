@@ -17,8 +17,8 @@ ghwatch
 Press `a`, paste a pull request URL, and it shows up in the list. ghwatch
 uses your `gh` login (or `$GITHUB_TOKEN`), so there is nothing else to set up.
 
-ghwatch opens on the list of your PRs, grouped by state (failed, running,
-queued, passed, done). Each row shows the PR's state, title, author, its
+ghwatch opens on the list of your PRs, grouped by status (open, queued
+for merge, merged, closed). Each row shows the PR's state, title, author, its
 jobs per state (`✗2 ●1 ✓10`), your review (`?` requested, `✓` approved, `✗`
 changes requested), its new comments and its last activity. `enter`
 opens a PR; `esc` goes back to the list.
