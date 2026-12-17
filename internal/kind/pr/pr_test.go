@@ -23,7 +23,7 @@ func TestParse(t *testing.T) {
 		"github.com/org/repo/pull/7":                      "pr:org/repo#7",
 		"org/repo#123":                                    "pr:org/repo#123",
 		"pr:org/my.repo-x#9":                              "pr:org/my.repo-x#9",
-		"  acme/lease-operator#58 ":         "pr:acme/lease-operator#58",
+		"  acme/lease-operator#58 ":                       "pr:acme/lease-operator#58",
 	}
 	for in, want := range ok {
 		got, parsed := Kind{}.Parse(in)
@@ -330,7 +330,7 @@ func TestThreads(t *testing.T) {
 	var p prNode
 	err := json.Unmarshal([]byte(`{"number":1,"state":"OPEN","headRefOid":"abc","url":"https://github.com/o/r/pull/1",
 	  "comments":{"totalCount":31,"nodes":[
-	    {"id":"IC1","author":{"login":"openshift-ci-robot"},"bodyText":"\n  /retest\nmore","createdAt":"2026-01-01T10:05:00Z","url":"u/IC1"},
+	    {"id":"IC1","author":{"login":"ci-bot"},"bodyText":"\n  /retest\nmore","createdAt":"2026-01-01T10:05:00Z","url":"u/IC1"},
 	    {"id":"IC2","author":null,"bodyText":"from a deleted account","createdAt":"2026-01-01T10:01:00Z","url":"u/IC2","viewerDidAuthor":false}]},
 	  "reviews":{"nodes":[
 	    {"id":"R1","author":{"login":"bob"},"bodyText":"","state":"APPROVED","submittedAt":"2026-01-01T10:03:00Z","url":"u/R1"},
@@ -352,7 +352,7 @@ func TestThreads(t *testing.T) {
 		got = append(got, c.ID+"/"+c.Author+"/"+c.Body)
 	}
 	// Oldest first; the empty "commented" review and the pending one are left out.
-	want := "IC2/ghost/from a deleted account R1/bob/approved IC1/openshift-ci-robot//retest\nmore"
+	want := "IC2/ghost/from a deleted account R1/bob/approved IC1/ci-bot//retest\nmore"
 	if strings.Join(got, " ") != want || conv.Total != 32 || conv.Name() != "conversation" {
 		t.Errorf("conversation = %v (total %d), want %s", got, conv.Total, want)
 	}
