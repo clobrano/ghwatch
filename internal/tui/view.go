@@ -72,6 +72,8 @@ func (m *Model) lines(w, h int) []line {
 		return m.helpPanel(w, h)
 	case modeEvents:
 		return overlay(w, h, "Notifications", m.eventsContent())
+	case modeSort:
+		return overlay(w, h, "Sort", m.sortContent())
 	case modeReview:
 		if it := m.current(); it != nil {
 			return overlay(w, h, "Review "+ref(*it), m.reviewContent(it))
@@ -949,11 +951,12 @@ var helpSections = []helpSection{
 		{"/", "find in the list", ""},
 	}},
 	{title: "PR list", list: "prs", keys: []helpEntry{
+		{"s", "sort: name, title, author", ""},
 		{"J K", "next / prev group", ""},
 		{"R", "re-run failed jobs", ""},
 	}},
 	{title: "This PR", keys: []helpEntry{
-		{"s", "submit a review", ""},
+		{"s", "submit a review (in a PR)", ""},
 		{"o", "open on GitHub", ""},
 		{"y", "copy its URL", ""},
 		{"p", "poll now", ""},
@@ -1193,7 +1196,15 @@ func (m *Model) footer(w int) line {
 	case m.snap != nil && m.snap.Stale && m.snap.Error != "":
 		left = line{{"  ! " + m.snap.Error, sYellow}}
 	case !m.inPR:
-		left = fitHints(w-right.width()-1, listHints)
+		hs := append([]hint(nil), listHints...)
+		if l := m.sortLabel(); l != "" {
+			for i := range hs {
+				if hs[i].key == "s" {
+					hs[i].label = "sort (" + l + ")"
+				}
+			}
+		}
+		left = fitHints(w-right.width()-1, hs)
 	default:
 		left = hintLine(w-right.width()-1, m.view, m.view == viewComments && m.inThread())
 	}
@@ -1233,10 +1244,11 @@ type hint struct {
 var listHints = []hint{
 	{"j/k", "move", 3},
 	{"enter", "open", 0},
-	{"n", "alerts", 4},
-	{"a", "add", 5},
-	{"d", "unwatch", 6},
+	{"s", "sort", 4},
 	{"/", "find", 2},
+	{"n", "alerts", 5},
+	{"a", "add", 6},
+	{"d", "unwatch", 7},
 	{"?", "help", 0},
 }
 

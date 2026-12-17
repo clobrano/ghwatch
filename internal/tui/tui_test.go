@@ -1976,3 +1976,63 @@ func TestPRListEmptyAndNames(t *testing.T) {
 		}
 	}
 }
+
+func TestPRListSort(t *testing.T) {
+	m, be := listModel()
+	s := snapshot()
+	// Three open PRs and a merged one: sorting stays inside the groups.
+	extra := s.Items[1]
+	extra.ID, extra.Number, extra.Title, extra.Author = "pr:org/repo#9", 9, "add docs", "Zed"
+	s.Items[0].Author, s.Items[1].Author = "bob", "alice"
+	s.Items = append(s.Items, extra) // watchlist: #123, #131, infra#58 (merged), #9
+	m.SetSnapshot(s)
+	names := func() string {
+		var out []string
+		for _, i := range m.order() {
+			out = append(out, prName(m.items()[i], m.items()))
+		}
+		return strings.Join(out, " ")
+	}
+	if got := names(); got != "repo#123 repo#131 repo#9 infra#58" {
+		t.Fatalf("watchlist order = %s", got)
+	}
+	// s opens the picker on the current order; enter on a field sorts by it.
+	keys(m, "s")
+	if m.mode != modeSort || !strings.Contains(strings.Join(m.View(100, 24), "\n"), "watchlist order") {
+		t.Fatalf("s on the list: mode %v", m.mode)
+	}
+	for _, tc := range []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"j", kEnter}, "repo#9 repo#123 repo#131 infra#58"},                // name: #9 before #123
+		{[]string{"s", kEnter}, "repo#131 repo#123 repo#9 infra#58"},                // name again: descending
+		{[]string{"s", "j", kEnter}, "repo#9 repo#123 repo#131 infra#58"},           // title, ignoring case: add, Fix, SBD
+		{[]string{"s", "j", kEnter}, "repo#131 repo#123 repo#9 infra#58"},           // author: alice, bob, Zed
+		{[]string{"s", "k", "k", "k", kEnter}, "repo#123 repo#131 repo#9 infra#58"}, // back to watchlist order
+		{[]string{"s", kEnter}, "repo#9 repo#131 repo#123 infra#58"},                // watchlist, reversed
+	} {
+		keys(m, tc.keys...)
+		if got := names(); got != tc.want || m.mode != modeNormal {
+			t.Errorf("after %v: %s (mode %v), want %s", tc.keys, got, m.mode, tc.want)
+		}
+	}
+	// The footer says how the list is sorted; esc closes the picker as is.
+	if f := m.View(120, 16)[15]; !strings.Contains(f, "s sort (watchlist ↓)") {
+		t.Errorf("footer = %q", f)
+	}
+	keys(m, "s", "j", kEsc)
+	if m.sortField != "" || !m.sortDesc || m.mode != modeNormal {
+		t.Errorf("esc changed the order: %q desc %v", m.sortField, m.sortDesc)
+	}
+	// h/l in a PR's view follow the sorted list.
+	keys(m, "g", "g", kEnter, "l")
+	if m.active != "pr:org/repo#131" {
+		t.Errorf("l after sorting: at %s", m.active)
+	}
+	// In a PR's view, s still submits a review.
+	keys(m, "s")
+	if m.mode != modeReview || len(be.sent) != 0 {
+		t.Errorf("s in a PR: mode %v", m.mode)
+	}
+}
