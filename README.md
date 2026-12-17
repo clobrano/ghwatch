@@ -1,10 +1,11 @@
 # ghwatch
 
-Watch the CI of your GitHub pull requests from the terminal: one tab per PR,
-every check with its state, and a desktop notification when a job fails.
+Watch the CI of your GitHub pull requests from the terminal: a list of
+your PRs at a glance, every check of each with its state, and a desktop
+notification when a job fails.
 Works with GitHub Actions and with external CI such as Prow / OpenShift CI.
 
-![ghwatch demo: a review comment arrives and its thread is read next to the code it is about, a job fails, a PR goes through the merge queue and merges, and a PR shows your review is requested](docs/demo.gif)
+![ghwatch demo: the list of PRs counts a new review comment; the PR opens and its thread is read next to the code it is about; a job fails; the next PR goes through the merge queue; back on the list it has merged, and another PR shows your review is requested](docs/demo.gif)
 
 ## Quick start
 
@@ -13,14 +14,21 @@ go install github.com/clobrano/ghwatch/cmd/ghwatch@latest
 ghwatch
 ```
 
-Press `a`, paste a pull request URL, and it shows up in a new tab. ghwatch
+Press `a`, paste a pull request URL, and it shows up in the list. ghwatch
 uses your `gh` login (or `$GITHUB_TOKEN`), so there is nothing else to set up.
+
+ghwatch opens on the list of your PRs, grouped by state (failed, running,
+queued, passed, done). Each row shows the PR's state, title, its jobs per
+state (`✗2 ●1 ✓10`), your review (`?` requested, `✓` approved, `✗`
+changes requested), its new comments and its last activity. `enter`
+opens a PR; `esc` goes back to the list.
 
 The keys you need day to day:
 
 | Key | Action |
 | --- | --- |
-| `h` / `l` | previous / next PR |
+| `enter` / `esc` | open the selected PR / back to the list |
+| `h` / `l` | previous / next PR, from a PR's view |
 | `j` / `k` | next / previous line (thread, job, or a line of a comment) |
 | `J` / `K` | next / previous comment, or group of jobs |
 | `v` | switch between the PR's comments and its checks |
@@ -60,10 +68,10 @@ desktop allows it (GNOME ignores it and uses its own, shorter timing). They need
 `notify-send` (libnotify). Clicking one opens the job or PR page.
 
 Even without notifications, nothing goes unnoticed: a PR whose state
-changed since you last looked gets an orange `•` on its tab, and the
+changed since you last looked gets an orange `•` on the list, and the
 title bar counts them (`•2 new`). New comments, in the conversation or on
-code, get a comment mark with their count on the tab, and are listed
-first. Both clear when you go to that tab.
+code, are counted on the list, and listed first in the PR's view. Both
+clear when you open that PR.
 
 ## More
 
@@ -163,9 +171,9 @@ repos = ["my-org/*"]        # only these repositories (globs); all when empty
   `"my-org/*"` is every repository of my-org); without it, every
   repository counts. They are marked `# auto: …` in the
   watchlist and get an `added:` row in the TUI. See
-  [keeping the tab list short](#keeping-the-tab-list-short).
+  [keeping the PR list short](#keeping-the-pr-list-short).
 
-### Keeping the tab list short
+### Keeping the PR list short
 
 ghwatch removes an auto-added PR on its own when it no longer calls for
 you: you were removed from its reviewers (or removed yourself) without
@@ -174,7 +182,7 @@ back if it calls for you again. It stays when you reviewed it, since
 that is when the author's answer matters, and after it is merged or
 closed. To stop seeing auto-added PRs yourself:
 
-- **One PR:** press `d` on its tab (or `ghwatch rm <PR>`, or delete its
+- **One PR:** press `d` on it (or `ghwatch rm <PR>`, or delete its
   line in the watchlist). An auto-added PR removed this way is dismissed:
   it is not added again, even while your review is still requested. To
   follow it again, add it back with `a` or `ghwatch add`.

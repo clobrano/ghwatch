@@ -71,7 +71,22 @@ func newModel() (*Model, *fakeBackend) {
 	m.Color = false
 	m.SetConnected(true)
 	m.SetSnapshot(snapshot())
+	m.inPR = true // most tests are about a PR's view; the list's set it off
 	return m, be
+}
+
+// prListRow renders the PR list and returns the row of the PR named name
+// (repo#N), or "".
+func prListRow(m *Model, name string) string {
+	in := m.inPR
+	m.inPR = false
+	defer func() { m.inPR = in }()
+	for _, r := range m.View(100, 16) {
+		if strings.Contains(r, " "+name+" ") {
+			return r
+		}
+	}
+	return ""
 }
 
 func keys(m *Model, ks ...string) {
@@ -84,9 +99,8 @@ func TestView(t *testing.T) {
 	m, _ := newModel()
 	screen := strings.Join(m.View(90, 16), "\n")
 	for _, want := range []string{
-		"× #123 lease-race " + bellIcon,
-		"* #131 sbd-timeout",
-		"M osac#58 docs",
+		" PRs › org/repo#123",
+		"1 of 3 · esc list",
 		"[OPEN] Fix lease renewal race  org/repo#123",
 		"@clobrano",
 		" CI:       2/4 done · 1 failing, all required · 2 running · on a1b2c3d, pushed 52m ago",
@@ -126,20 +140,6 @@ func TestView(t *testing.T) {
 	}
 }
 
-func TestTabOverflowKeepsActiveVisible(t *testing.T) {
-	m, _ := newModel()
-	keys(m, "3")
-	bar := m.View(30, 10)[1]
-	if !strings.Contains(bar, "osac#58") || !strings.HasPrefix(bar, "‹") {
-		t.Errorf("tab bar = %q", bar)
-	}
-	keys(m, "1")
-	bar = m.View(30, 10)[1]
-	if !strings.Contains(bar, "#123") || !strings.HasSuffix(strings.TrimRight(bar, " "), "›") {
-		t.Errorf("tab bar = %q", bar)
-	}
-}
-
 func TestNavigationAndActions(t *testing.T) {
 	m, be := newModel()
 	keys(m, "j", kEnter, "o", "Y", "y")
@@ -161,17 +161,17 @@ func TestNavigationAndActions(t *testing.T) {
 	if m.active != "pr:org/repo#131" {
 		t.Errorf("l: active = %s", m.active)
 	}
-	keys(m, "g", "t", "g", "t")
-	if m.active != "pr:org/repo#123" {
-		t.Errorf("gt wraps: active = %s", m.active)
-	}
-	keys(m, "g", "T")
+	keys(m, "g", "t", "g", "t") // stops at the end of the list
 	if m.active != "pr:osac/osac#58" {
-		t.Errorf("gT wraps: active = %s", m.active)
+		t.Errorf("gt: active = %s", m.active)
+	}
+	keys(m, "g", "T", "g", "T", "g", "T")
+	if m.active != "pr:org/repo#123" {
+		t.Errorf("gT: active = %s", m.active)
 	}
 
-	// Selection is remembered per tab.
-	keys(m, "1", "j", "2", "1")
+	// Selection is remembered per PR.
+	keys(m, "j", "l", "h")
 	if _, c := m.selected(); c.Name != "e2e-metal-ipi" {
 		t.Errorf("selection not kept per tab: %s", c.Name)
 	}
@@ -206,14 +206,15 @@ func TestNavigationAndActions(t *testing.T) {
 	}
 }
 
-func TestUnwatchedTabKeepsPosition(t *testing.T) {
+func TestUnwatchedPRKeepsPosition(t *testing.T) {
 	m, _ := newModel()
-	keys(m, "2")
+	keys(m, "l")
 	s := snapshot()
 	s.Items = append(s.Items[:1], s.Items[2:]...)
 	m.SetSnapshot(s)
-	if m.active != "pr:osac/osac#58" {
-		t.Errorf("active after removal = %s", m.active)
+	// The PR shown is gone: back to the list, on the PR that took its place.
+	if m.active != "pr:osac/osac#58" || m.inPR {
+		t.Errorf("active after removal = %s, in a PR %v", m.active, m.inPR)
 	}
 	m.SetSnapshot(&model.Snapshot{})
 	if strings.Contains(strings.Join(m.View(80, 10), "\n"), "panic") || m.current() != nil {
@@ -322,9 +323,6 @@ func TestTextHelpers(t *testing.T) {
 		if got := human(d); got != want {
 			t.Errorf("human(%s) = %s, want %s", d, got, want)
 		}
-	}
-	if got := slug(model.Item{Branch: "clobrano/1234-fix-lease-renewal-race"}); got != "lease-renewal" {
-		t.Errorf("slug = %q", got)
 	}
 }
 
@@ -477,8 +475,8 @@ func TestJobBell(t *testing.T) {
 	if strings.Contains(body[1], bellIcon) {
 		t.Errorf("unwatched job has a bell: %q", body[1])
 	}
-	if a := headerRow(rows, "alerts"); !strings.Contains(rows[1], "#123 lease-race "+bellIcon) || a != " alerts:   "+bellIcon+" 1 job" {
-		t.Errorf("tab = %q, alerts row = %q", rows[1], a)
+	if r, a := prListRow(m, "repo#123"), headerRow(rows, "alerts"); !strings.Contains(r, "repo#123 "+bellIcon) || a != " alerts:   "+bellIcon+" 1 job" {
+		t.Errorf("list row = %q, alerts row = %q", r, a)
 	}
 	keys(m, "b")
 	if !*be.sent[0].On || *be.sent[1].On {
@@ -512,8 +510,8 @@ func TestMutePR(t *testing.T) {
 	if a := headerRow(rows, "alerts"); a != " alerts:   "+bellIcon+" muted (m restores)" {
 		t.Errorf("alerts row = %q", a)
 	}
-	if !strings.Contains(rows[1], "#123 lease-race "+bellIcon) {
-		t.Errorf("tab = %q", rows[1])
+	if r := prListRow(m, "repo#123"); !strings.Contains(r, "repo#123 "+bellIcon) {
+		t.Errorf("list row = %q", r)
 	}
 	if strings.Contains(rows[0], bellIcon) {
 		t.Errorf("title bar counts a muted PR: %q", rows[0])
@@ -608,13 +606,13 @@ func TestMergeQueue(t *testing.T) {
 	s.Items[1].MergeQueue = &model.MergeQueue{State: "awaiting_checks", Position: 2, EnqueuedAt: now.Add(-12 * time.Minute), ETASeconds: 480}
 	s.Items[1].Checks[0].State = model.Passed
 	m.SetSnapshot(s)
-	keys(m, "2")
+	keys(m, "l")
 	rows := m.View(130, 16)
 	if !strings.Contains(rows[0], "3 PRs: 1 failing · 1 queued · 1 merged") {
 		t.Errorf("title = %q", rows[0])
 	}
-	if !strings.Contains(rows[1], "Q #131 sbd-timeout") {
-		t.Errorf("tabs = %q", rows[1])
+	if r := prListRow(m, "repo#131"); !strings.Contains(r, "Q repo#131") || !strings.Contains(r, "Q2") {
+		t.Errorf("list row = %q", r)
 	}
 	if !strings.HasPrefix(headerRow(rows, "CI"), " CI:       in merge queue, checks running, 2nd in line, 12m ago, ~8m left · 1/1 done") {
 		t.Errorf("CI row = %q", headerRow(rows, "CI"))
@@ -639,7 +637,7 @@ func TestMergeQueueRow(t *testing.T) {
 	s.Items[1].Checks[0].State = model.Passed
 	s.Items[1].Checks[0].URL = "u/unit"
 	m.SetSnapshot(s)
-	keys(m, "2")
+	keys(m, "l")
 	rows := m.View(100, 16)
 	want := []string{" Merge queue · 1", "›Q merge queue", " Passed · 1", " √ unit"}
 	body := listRows(rows)
@@ -697,7 +695,7 @@ func TestLabels(t *testing.T) {
 		t.Errorf("rows around the labels:\n%s", strings.Join(rows, "\n"))
 	}
 	// No labels: no labels row.
-	keys(m, "2")
+	keys(m, "l")
 	if got := headerRow(m.View(90, 16), "labels"); got != "" {
 		t.Errorf("labels row without labels = %q", got)
 	}
@@ -774,9 +772,9 @@ func TestStyle(t *testing.T) {
 	m, _ := newModel()
 	m.Color = true
 	rows := m.View(90, 16)
-	// The active tab is bold, in the base color on the accent.
-	if !strings.Contains(rows[1], bgAccent+sBold+sOnAccent+"  1:") {
-		t.Errorf("active tab not on the accent: %q", rows[1])
+	// The breadcrumb starts with the list's name, bold in the accent.
+	if !strings.Contains(rows[1], sBold+sAccent+" PRs") {
+		t.Errorf("breadcrumb not in the accent: %q", rows[1])
 	}
 	// The selected row is a bar across the whole list.
 	sel := ""
@@ -805,9 +803,6 @@ func TestStyle(t *testing.T) {
 func TestNoColorMarkers(t *testing.T) {
 	m, _ := newModel() // colors off
 	rows := m.View(90, 16)
-	if !strings.Contains(rows[1], " [1:") {
-		t.Errorf("active tab not marked without colors: %q", rows[1])
-	}
 	if !strings.HasPrefix(listRows(rows)[1], "›") {
 		t.Errorf("selected row not marked without colors: %q", listRows(rows)[1])
 	}
@@ -847,7 +842,7 @@ func TestFooterHints(t *testing.T) {
 		t.Errorf("tiny footer = %q", got)
 	}
 	// Keys stand out in the accent.
-	if l := hintLine(200, viewChecks, false); l[1].style != sBold+sAccent || l[1].text != "h/l" {
+	if l := hintLine(200, viewChecks, false); l[1].style != sBold+sAccent || l[1].text != "esc" {
 		t.Errorf("key style = %+v", l[1])
 	}
 }
@@ -861,16 +856,21 @@ func TestUnseenMarks(t *testing.T) {
 	if !strings.Contains(rows[0], "│  1 changed") {
 		t.Errorf("title = %q", rows[0])
 	}
-	if !strings.Contains(rows[1], "#131 sbd-timeout •") || strings.Contains(rows[1], "lease-race •") {
-		t.Errorf("tabs = %q", rows[1])
+	if r := prListRow(m, "repo#131"); !strings.HasPrefix(r, "│ •") || strings.HasPrefix(prListRow(m, "repo#123"), "│›•") {
+		t.Errorf("list rows = %q, %q", r, prListRow(m, "repo#123"))
 	}
 
-	// Keys on another tab don't mark it seen; switching to it does, once.
+	// Keys in another PR's view don't mark it seen; on the list, moving
+	// onto it doesn't either; opening it does, once.
 	keys(m, "j")
 	if len(be.sent) != 0 {
-		t.Fatalf("sent %+v while on another tab", be.sent)
+		t.Fatalf("sent %+v while in another PR", be.sent)
 	}
-	keys(m, "l", "j", "k")
+	keys(m, kEsc, "j", "k", "j")
+	if len(be.sent) != 0 || m.active != "pr:org/repo#131" {
+		t.Fatalf("sent %+v on the list, at %s", be.sent, m.active)
+	}
+	keys(m, kEnter, "j", "k")
 	if len(be.sent) != 1 || be.sent[0].Op != ipc.OpSeen || be.sent[0].ID != "pr:org/repo#131" {
 		t.Fatalf("sent %+v, want one seen", be.sent)
 	}
@@ -908,8 +908,8 @@ func TestCommentsList(t *testing.T) {
 	m, be := newModel()
 	m.SetSnapshot(withComments(snapshot()))
 	rows := m.View(100, 20)
-	if !strings.Contains(rows[0], "│  2 new comments") || !strings.Contains(rows[1], "#123 lease-race "+bellIcon+" "+commentMark()+" 2") {
-		t.Errorf("title = %q, tabs = %q", rows[0], rows[1])
+	if r := prListRow(m, "repo#123"); !strings.Contains(rows[0], "│  2 new comments") || !slices.Contains(strings.Fields(r), "2") {
+		t.Errorf("title = %q, list row = %q", rows[0], r)
 	}
 	if c := headerRow(rows, "comments"); c != " comments: 2 new comments · 2 unresolved threads" || !strings.Contains(rows[boxTop(rows)-1], "Comments 2 new") {
 		t.Errorf("comments row = %q", c)
@@ -995,9 +995,14 @@ func TestOpensOnComments(t *testing.T) {
 	m.Color = false
 	m.SetConnected(true)
 	m.SetSnapshot(withComments(snapshot()))
+	// ghwatch opens on the PR list; a PR opens on its comments.
+	if rows := m.View(100, 20); !strings.Contains(rows[1], " PRs") || !strings.HasPrefix(listRows(rows)[0], " Failed · 1") {
+		t.Errorf("first screen:\n%s", strings.Join(rows, "\n"))
+	}
+	keys(m, kEnter)
 	rows := m.View(100, 20)
 	if !strings.Contains(rows[boxTop(rows)-1], "[Comments 2 new]") || !strings.HasPrefix(listRows(rows)[0], " New · 2") {
-		t.Errorf("first screen:\n%s", strings.Join(rows, "\n"))
+		t.Errorf("PR screen:\n%s", strings.Join(rows, "\n"))
 	}
 }
 
@@ -1039,7 +1044,7 @@ func TestLifecycleChip(t *testing.T) {
 	if got := m.View(80, 16)[3]; !strings.Contains(got, "…  org/repo#123") {
 		t.Errorf("long title header = %q", got)
 	}
-	keys(m, "3")
+	keys(m, "l", "l")
 	rows = m.View(100, 16)
 	if !strings.HasPrefix(rows[3], " [MERGED] Docs  osac/osac#58") || strings.Contains(rows[4], "merged") {
 		t.Errorf("merged header = %q / %q", rows[3], rows[4])
@@ -1298,7 +1303,7 @@ func TestAddedRow(t *testing.T) {
 	if got := headerRow(m.View(100, 24), "added"); got != " added:    automatically: your review was requested, assigned to you" {
 		t.Errorf("added row = %q", got)
 	}
-	keys(m, "2") // added by hand: no row
+	keys(m, "l") // added by hand: no row
 	if got := headerRow(m.View(100, 24), "added"); got != "" {
 		t.Errorf("added row for a PR added by hand = %q", got)
 	}
@@ -1770,6 +1775,168 @@ func TestStaleDaemon(t *testing.T) {
 	} {
 		if got := staleDaemon(tc.opts, &model.Snapshot{Daemon: tc.d}); got != tc.want {
 			t.Errorf("%+v, %+v: %v, want %v", tc.opts, tc.d, got, tc.want)
+		}
+	}
+}
+
+// listModel is newModel on the PR list.
+func listModel() (*Model, *fakeBackend) {
+	m, be := newModel()
+	m.inPR = false
+	return m, be
+}
+
+func TestPRList(t *testing.T) {
+	m, _ := listModel()
+	s := snapshot()
+	s.Items[1].Review = model.MyReview{Requested: true, State: "approved"}
+	s.Items[1].PushedAt = now.Add(-5 * time.Hour)
+	m.SetSnapshot(withComments(s))
+	rows := m.View(100, 16)
+	if strings.TrimSpace(rows[1]) != "PRs" {
+		t.Errorf("breadcrumb = %q", rows[1])
+	}
+	hdr := rows[boxTop(rows)+1]
+	for _, col := range []string{"PR", "Title", "CI", "Rev", "Last"} {
+		if !strings.Contains(hdr, col) {
+			t.Errorf("header lacks %q: %q", col, hdr)
+		}
+	}
+	// Grouped by state; the first PR is selected.
+	want := []string{" Failed · 1", "› × repo#123 " + bellIcon, " Running · 1", "  * repo#131", " Done · 1", "  M osac#58"}
+	body := listRows(rows)
+	for i, prefix := range want {
+		if i >= len(body) || !strings.HasPrefix(body[i], prefix) {
+			t.Errorf("list row %d: want prefix %q in\n%s", i, prefix, strings.Join(body, "\n"))
+		}
+	}
+	// #123: jobs per state, no review of yours, 2 new comments, pushed 52m
+	// ago but commented 5m ago. #131: requested again after approving.
+	if f := strings.Fields(body[1]); !slices.Contains(f, "Fix") || !strings.Contains(body[1], "×1 *2 √1") ||
+		f[len(f)-2] != "2" || f[len(f)-1] != "5m" {
+		t.Errorf("#123 row = %q", body[1])
+	}
+	if !strings.Contains(body[3], "*1") || !strings.Contains(body[3], "?√") || !strings.HasSuffix(strings.TrimRight(body[3], " "), "5h") {
+		t.Errorf("#131 row = %q", body[3])
+	}
+	if !strings.Contains(strings.Join(rows, "\n"), "   PR 1 of 3") {
+		t.Errorf("no position line:\n%s", strings.Join(rows, "\n"))
+	}
+	if f := m.View(100, 16)[15]; !strings.Contains(f, "enter open") || !strings.Contains(f, "j/k move") {
+		t.Errorf("footer = %q", f)
+	}
+	// Narrow: Last, then Rev give way; PR, Title and CI stay.
+	hdr = m.View(60, 16)[boxTop(rows)+1]
+	if strings.Contains(hdr, "Last") || !strings.Contains(hdr, "Rev") || !strings.Contains(hdr, "CI") {
+		t.Errorf("narrow header = %q", hdr)
+	}
+	hdr = m.View(44, 16)[boxTop(rows)+1]
+	if strings.Contains(hdr, "Rev") || !strings.Contains(hdr, "Title") || !strings.Contains(hdr, "CI") {
+		t.Errorf("narrower header = %q", hdr)
+	}
+}
+
+func TestPRListKeys(t *testing.T) {
+	m, be := listModel()
+	s := snapshot()
+	s.Items[1].URL = "https://github.com/org/repo/pull/131"
+	m.SetSnapshot(s)
+	// j moves along the list; enter opens the PR, esc comes back to it.
+	keys(m, "j", kEnter)
+	if !m.inPR || m.active != "pr:org/repo#131" {
+		t.Fatalf("enter: in a PR %v, at %s", m.inPR, m.active)
+	}
+	if bc := m.View(100, 16)[1]; !strings.HasPrefix(bc, " PRs › org/repo#131") || !strings.Contains(bc, "2 of 3 · esc list") {
+		t.Errorf("breadcrumb = %q", bc)
+	}
+	keys(m, "l") // next PR, in list order
+	if m.active != "pr:osac/osac#58" || !m.inPR {
+		t.Errorf("l: at %s", m.active)
+	}
+	keys(m, kEsc)
+	if m.inPR || m.active != "pr:osac/osac#58" {
+		t.Fatalf("esc: in a PR %v, at %s", m.inPR, m.active)
+	}
+	// J/K jump between groups; G and gg to the ends.
+	keys(m, "g", "g", "J")
+	if m.active != "pr:org/repo#131" {
+		t.Errorf("J: at %s", m.active)
+	}
+	keys(m, "K")
+	if m.active != "pr:org/repo#123" {
+		t.Errorf("K: at %s", m.active)
+	}
+	keys(m, "G")
+	if m.active != "pr:osac/osac#58" {
+		t.Errorf("G: at %s", m.active)
+	}
+	keys(m, "k")
+
+	// Keys of a PR's view do nothing on the list.
+	view := m.view
+	keys(m, "v", "e", "b", "r", "h", "l", "Y")
+	if m.view != view || len(be.sent) != 0 || len(be.copied) != 0 || m.inPR || m.active != "pr:org/repo#131" {
+		t.Errorf("PR view keys acted on the list: view %v, sent %+v, copied %v, at %s", m.view, be.sent, be.copied, m.active)
+	}
+	// Keys about a PR as a whole act on the selected row.
+	keys(m, "n", "o", "y")
+	if len(be.sent) != 1 || be.sent[0].Op != ipc.OpAlerts || be.sent[0].ID != "pr:org/repo#131" {
+		t.Errorf("n sent %+v", be.sent)
+	}
+	if !reflect.DeepEqual(be.opened, []string{"https://github.com/org/repo/pull/131"}) || !reflect.DeepEqual(be.copied, be.opened) {
+		t.Errorf("o opened %v, y copied %v", be.opened, be.copied)
+	}
+	// On the list, R re-runs the failed CI of the selected PR.
+	keys(m, "g", "g", "R", "y")
+	if last := be.sent[len(be.sent)-1]; last.Op != ipc.OpRetest || last.ID != "pr:org/repo#123" {
+		t.Errorf("R y sent %+v", last)
+	}
+
+	// / finds a PR by its title, author or branch.
+	keys(m, "/", "s", "b", "d")
+	if body := listRows(m.View(100, 16)); !strings.Contains(body[0], "1 of 3 PRs match") || !strings.HasPrefix(body[1], "› * repo#131") {
+		t.Errorf("find rows:\n%s", strings.Join(body, "\n"))
+	}
+	keys(m, kEnter)
+	if m.mode != modeNormal || m.inPR || m.active != "pr:org/repo#131" {
+		t.Errorf("after find: mode %v, in a PR %v, at %s", m.mode, m.inPR, m.active)
+	}
+	keys(m, "q")
+	if !m.Quit() {
+		t.Error("q did not quit from the list")
+	}
+}
+
+func TestPRListStartsAtTop(t *testing.T) {
+	m := NewModel(&fakeBackend{})
+	s := snapshot()
+	s.Items[0], s.Items[2] = s.Items[2], s.Items[0] // merged PR first in the watchlist
+	m.SetSnapshot(s)
+	if m.active != "pr:org/repo#123" || m.inPR {
+		t.Errorf("starts at %s (in a PR %v), want the top row, #123 in Failed", m.active, m.inPR)
+	}
+}
+
+func TestPRListEmptyAndNames(t *testing.T) {
+	m, _ := listModel()
+	m.SetSnapshot(&model.Snapshot{})
+	if body := strings.Join(listRows(m.View(80, 12)), "\n"); !strings.Contains(body, "Nothing watched yet") {
+		t.Errorf("empty list:\n%s", body)
+	}
+	keys(m, kEnter, "j", "n")
+	if m.inPR {
+		t.Error("enter on an empty list opened a PR")
+	}
+	// The owner shows only when two watched repositories share a name.
+	items := []model.Item{{Repo: "a/x", Number: 1}, {Repo: "b/x", Number: 2}, {Repo: "a/y", Number: 3}}
+	for i, want := range []string{"a/x#1", "b/x#2", "y#3"} {
+		if got := prName(items[i], items); got != want {
+			t.Errorf("prName(%s) = %q, want %q", items[i].Repo, got, want)
+		}
+	}
+	for d, want := range map[time.Duration]string{-time.Minute: "now", 30 * time.Second: "now", 5 * time.Minute: "5m", 5 * time.Hour: "5h", 47 * time.Hour: "47h", 50 * time.Hour: "2d"} {
+		if got := age(d); got != want {
+			t.Errorf("age(%s) = %q, want %q", d, got, want)
 		}
 	}
 }

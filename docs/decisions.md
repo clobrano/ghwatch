@@ -51,8 +51,8 @@ can be swapped out.
   for decoration only; a test keeps every content color at 4.5:1 or more
   on the dark flavors' base. ghwatch does not paint the background, so
   the flavor (`theme`, Frappé by default) should match the terminal's.
-  Colors are 24-bit; without colors (`NO_COLOR`) the active tab is
-  bracketed and the selected row keeps a `›` marker.
+  Colors are 24-bit; without colors (`NO_COLOR`) the selected row keeps a
+  `›` marker and the shown list's tab is bracketed.
 
 - **Icon sets**: a terminal program can't ask whether a glyph will be drawn
   (a missing glyph still takes one cell), so the icons are a setting.
@@ -121,5 +121,14 @@ can be swapped out.
   needs the notifications API and a token scope `gh` does not always
   have. Your own comments never count; bots count unless listed in
   `ignore_authors`. New comments stay marked for the whole visit of a
-  tab, like the order of belled jobs, so the list does not change while
+  PR, like the order of belled jobs, so the list does not change while
   you read it.
+
+- **A PR list instead of tabs**: ghwatch first showed one tab per PR. With
+  auto-added PRs the tab bar overflowed, and a tab label (an icon, a
+  number, a slug) said too little to choose from. It now opens on a list
+  of PRs, styled like jira-tabbed-tui's issue list, grouped by state like
+  its other lists; `enter` opens a PR's view and `esc` returns. The list's
+  columns use the icons the rest of the TUI already uses (job states, the
+  comment mark) rather than words, so the title keeps the room. A PR is
+  marked seen when opened, not when the cursor passes over it.

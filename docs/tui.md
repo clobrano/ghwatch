@@ -1,10 +1,40 @@
 # The ghwatch TUI
 
-Run `ghwatch` to open it. Its colors are a
+Run `ghwatch` to open it. It opens on the list of the PRs you watch;
+`enter` opens the selected PR's view and `esc` goes back to the list.
+Its colors are a
 [Catppuccin](https://catppuccin.com) flavor: Frappé by default, or the one
 set by `theme` in config.toml (`latte`, `frappe`, `macchiato` or `mocha`).
 ghwatch keeps the terminal's background, so pick the flavor that matches
-it. From top to bottom:
+it.
+
+## The PR list
+
+One row per PR, grouped by state: **Failed**, **Running**, **Queued**,
+**Passed**, **Done** (merged or closed), each group in the order the PRs
+were added. The columns:
+
+| Column | What it shows |
+| --- | --- |
+| (marks) | `›` on the selected row; an orange `•` when the PR changed since you last opened it; the PR's state icon (its required checks, `Q` in the merge queue, `M` merged, `C` closed) |
+| PR | `repo#N`, with the owner only when two watched repositories share a name; a bell when alerts are on (grey while muted) |
+| Title | the PR's title, cut to fit |
+| CI | an icon and a count per state of the jobs: `✗2 ●1 ✓10` is 2 failing, 1 running, 10 passed; `Q2` is 2nd in the merge queue; empty once merged or closed |
+| Rev | your review: `?` requested from you, `✓` approved, `✗` changes requested, the comment mark for commented, `◌` a draft not submitted, `–` dismissed; `?✓` is requested again after your approval |
+| comment mark | how many new comments the PR has |
+| Last | the PR's latest activity, its last push or comment: `12m`, `5h`, `2d` |
+
+On a narrow screen Last gives way first, then Rev, then new comments.
+Under the list, `PR 3 of 12` says where the selection is.
+
+The keys that act on a PR as a whole work on the selected row: `o`, `y`,
+`n`, `m`, `c`, `d`, `s`, `R` (re-run failed CI), and `a`, `p`, `N`. `J`/`K`
+jump between groups, `/` finds a PR by name, title, author or branch.
+Moving over a PR on the list does not mark it seen: opening it does.
+
+## A PR's view
+
+From top to bottom:
 
 - **Title bar:** the app name, then in words how many PRs are in each
   state (`4 PRs: 1 failing · 1 running · 1 passed · 1 merged`), then, when
@@ -13,15 +43,13 @@ it. From top to bottom:
   muted, and when GitHub was last polled; the poll time turns yellow
   ("last poll … ago") while polling fails. On a narrow screen the
   tagline gives way first.
-- **Tabs:** one per PR, in the order they were added. A label is the
-  tab's number (its `1`–`9` key), the PR's state icon, the number and a
-  short name, and a bell when alerts are on. A PR from a repository other
-  than the most common one gets a short repository prefix (`osac#58`).
-  The active tab is highlighted. An orange `•` marks a PR that changed
-  since you last looked at it: its state changed (say, running to failed),
-  it got a new push, or it was merged or closed. Pressing any key while
-  on its tab clears the mark, in every open TUI. A comment mark and a
-  count show the PR's new comments; they clear the same way.
+- **Breadcrumb:** `PRs › org/repo#123`, with the PR's place in the list
+  (`2 of 5`) and `esc list` on the right. `h`/`l` step to the previous or
+  next PR in list order without going back. The PR's `•` mark (it
+  changed since you last looked: its state changed, say running to
+  failed, it got a new push, or it was merged or closed) clears when you
+  press a key in its view, in every open TUI; its new comments are marked
+  read the same way.
 - **PR header:** the first line is like the top of GitHub's PR page: the
   state chip (`OPEN` green, `MERGED` mauve, `CLOSED` red), the title, the
   reference (`org/repo#123`), and the author at the right; a long title
@@ -61,7 +89,7 @@ it. From top to bottom:
   the bottom. Within a group, jobs with a bell (`b`) come first; the
   others stay in the order they were first seen. Ringing or silencing a
   bell does not move the job: the order catches up the next time you
-  open the tab. When a job changes group, the selection follows it.
+  open the PR. When a job changes group, the selection follows it.
   A job's name is followed by its bell, if any, and by `opt` when
   branch protection does not require it; when a PR has required checks,
   a failing optional one does not turn the PR red. Only the state icon
@@ -106,7 +134,7 @@ screen; a key that means something in each list, like `R`, is in both.
 Each column is as wide as its content, and the panel uses up to three
 columns on a short screen. `tab`
 switches it to the legend, which shows every state icon and mark and
-what it means (a tab's icon is the state of the PR's required checks,
+what it means (a PR's icon is the state of its required checks,
 or of all checks when none is required). `N`
 opens the notification settings the same way.
 
@@ -118,8 +146,9 @@ GitHub, and a commit status (such as Prow) opens its target URL.
 
 | Key | Action |
 | --- | --- |
-| `h` / `l`, `gT` / `gt` | previous / next tab |
-| `1`–`9` | jump to tab N |
+| `enter` | (PR list) open the selected PR |
+| `esc` | (PR view) back to the PR list |
+| `h` / `l`, `gT` / `gt` | (PR view) previous / next PR, in list order |
 | `v` | switch between the checks and the comments |
 | `e` | expand the selected comment thread to all its comments, or fold it |
 | `J` / `K` | next / previous comment in an expanded thread (thread when folded); in the checks list, next / previous group |
@@ -147,16 +176,16 @@ GitHub, and a commit status (such as Prow) opens its target URL.
 ## Auto-added PRs
 
 With `[autoadd]` on (see the README), ghwatch adds the PRs requesting
-your review or assigned to you. Their tab gets the `•` mark when they
+your review or assigned to you. Their row gets the `•` mark when they
 arrive, and the header an `added:` row saying why. They stay until you
 remove them with `d`, which also keeps them from being added again; the
-README's "Keeping the tab list short" covers the other ways.
+README's "Keeping the PR list short" covers the other ways.
 
 ## Comments
 
 A comment is new when it was written after you last looked at the PR:
-pressing any key while on its tab marks its comments read, in every open
-TUI. They stay marked as new until you leave the tab, so you can read
+pressing any key in its view marks its comments read, in every open
+TUI. They stay marked as new until you leave the PR, so you can read
 them. Your own comments are never new, and neither are those of authors
 in `ignore_authors` (see the README's configuration). Comments that were
 already there when you started watching a PR are not new.
@@ -219,7 +248,8 @@ comment or the next thread, before you get there.
 
 ## Merge queue
 
-A PR waiting in GitHub's merge queue shows `Q` on its tab. Its header
+A PR waiting in GitHub's merge queue shows `Q` on the list, and its place
+in line in the CI column (`Q2`). Its header
 starts with the queue state, its place in line, how long it has waited
 and GitHub's estimate of the time left, e.g. `in merge queue, checks
 running, 2nd in line, 12m ago, ~8m left`. The queue is also the first row of
