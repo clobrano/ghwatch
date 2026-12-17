@@ -10,9 +10,10 @@ it.
 
 ## The PR list
 
-One row per PR, grouped by state: **Failed**, **Running**, **Queued**,
-**Passed**, **Done** (merged or closed), each group in the order the PRs
-were added. The columns:
+One row per PR, grouped by the PR's status: **Open**, **Queued** (in
+GitHub's merge queue), **Merged**, **Closed**, each group in the order the
+PRs were added. The grouping leaves CI out on purpose: each row shows it,
+so a PR does not jump between groups as its jobs run. The columns:
 
 | Column | What it shows |
 | --- | --- |

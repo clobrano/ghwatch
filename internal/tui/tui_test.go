@@ -996,7 +996,7 @@ func TestOpensOnComments(t *testing.T) {
 	m.SetConnected(true)
 	m.SetSnapshot(withComments(snapshot()))
 	// ghwatch opens on the PR list; a PR opens on its comments.
-	if rows := m.View(100, 20); !strings.Contains(rows[1], " PRs") || !strings.HasPrefix(listRows(rows)[0], " Failed · 1") {
+	if rows := m.View(100, 20); !strings.Contains(rows[1], " PRs") || !strings.HasPrefix(listRows(rows)[0], " Open · 2") {
 		t.Errorf("first screen:\n%s", strings.Join(rows, "\n"))
 	}
 	keys(m, kEnter)
@@ -1802,8 +1802,8 @@ func TestPRList(t *testing.T) {
 			t.Errorf("header lacks %q: %q", col, hdr)
 		}
 	}
-	// Grouped by state; the first PR is selected.
-	want := []string{" Failed · 1", "› × repo#123 " + bellIcon, " Running · 1", "  * repo#131", " Done · 1", "  M osac#58"}
+	// Grouped by PR status, not CI; the first PR is selected.
+	want := []string{" Open · 2", "› × repo#123 " + bellIcon, "  * repo#131", " Merged · 1", "  M osac#58"}
 	body := listRows(rows)
 	for i, prefix := range want {
 		if i >= len(body) || !strings.HasPrefix(body[i], prefix) {
@@ -1816,8 +1816,8 @@ func TestPRList(t *testing.T) {
 		f[len(f)-2] != "2" || f[len(f)-1] != "5m" {
 		t.Errorf("#123 row = %q", body[1])
 	}
-	if !strings.Contains(body[3], "*1") || !strings.Contains(body[3], "?√") || !strings.HasSuffix(strings.TrimRight(body[3], " "), "5h") {
-		t.Errorf("#131 row = %q", body[3])
+	if !strings.Contains(body[2], "*1") || !strings.Contains(body[2], "?√") || !strings.HasSuffix(strings.TrimRight(body[2], " "), "5h") {
+		t.Errorf("#131 row = %q", body[2])
 	}
 	if !strings.Contains(strings.Join(rows, "\n"), "   PR 1 of 3") {
 		t.Errorf("no position line:\n%s", strings.Join(rows, "\n"))
@@ -1869,9 +1869,9 @@ func TestPRListKeys(t *testing.T) {
 	if m.inPR || m.active != "pr:osac/osac#58" {
 		t.Fatalf("esc: in a PR %v, at %s", m.inPR, m.active)
 	}
-	// J/K jump between groups; G and gg to the ends.
+	// J/K jump between groups (Open, then Merged); G and gg to the ends.
 	keys(m, "g", "g", "J")
-	if m.active != "pr:org/repo#131" {
+	if m.active != "pr:osac/osac#58" {
 		t.Errorf("J: at %s", m.active)
 	}
 	keys(m, "K")
@@ -1919,13 +1919,37 @@ func TestPRListKeys(t *testing.T) {
 	}
 }
 
+func TestPRListGroups(t *testing.T) {
+	m, _ := listModel()
+	s := snapshot()
+	s.Items[1].MergeQueue = &model.MergeQueue{State: "queued", Position: 1}
+	closed := s.Items[2]
+	closed.ID, closed.Number, closed.Lifecycle = "pr:osac/osac#59", 59, model.LifeClosed
+	s.Items = append(s.Items, closed)
+	m.SetSnapshot(s)
+	body := listRows(m.View(100, 16))
+	want := []string{" Open · 1", "› × repo#123", " Queued · 1", "  Q repo#131", " Merged · 1", "  M osac#58", " Closed · 1", "  C osac#59"}
+	for i, prefix := range want {
+		if i >= len(body) || !strings.HasPrefix(body[i], prefix) {
+			t.Errorf("list row %d: want prefix %q in\n%s", i, prefix, strings.Join(body, "\n"))
+		}
+	}
+	// Each header has its color: the theme's, set at startup.
+	m.Color = true
+	for _, r := range m.View(100, 16) {
+		if strings.Contains(r, "Merged") && !strings.Contains(r, sMagenta) {
+			t.Errorf("Merged header not in its color: %q", r)
+		}
+	}
+}
+
 func TestPRListStartsAtTop(t *testing.T) {
 	m := NewModel(&fakeBackend{})
 	s := snapshot()
 	s.Items[0], s.Items[2] = s.Items[2], s.Items[0] // merged PR first in the watchlist
 	m.SetSnapshot(s)
-	if m.active != "pr:org/repo#123" || m.inPR {
-		t.Errorf("starts at %s (in a PR %v), want the top row, #123 in Failed", m.active, m.inPR)
+	if m.active != "pr:org/repo#131" || m.inPR {
+		t.Errorf("starts at %s (in a PR %v), want the top row, #131 first of the open PRs", m.active, m.inPR)
 	}
 }
 

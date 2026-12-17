@@ -127,8 +127,10 @@ can be swapped out.
 - **A PR list instead of tabs**: ghwatch first showed one tab per PR. With
   auto-added PRs the tab bar overflowed, and a tab label (an icon, a
   number, a slug) said too little to choose from. It now opens on a list
-  of PRs, styled like jira-tabbed-tui's issue list, grouped by state like
-  its other lists; `enter` opens a PR's view and `esc` returns. The list's
+  of PRs, styled like jira-tabbed-tui's issue list; `enter` opens a PR's
+  view and `esc` returns. The list is grouped by the PR's status (open,
+  queued, merged, closed), not by CI: CI is in each row, and grouping by
+  it made PRs jump between groups as their jobs ran. The list's
   columns use the icons the rest of the TUI already uses (job states, the
   comment mark) rather than words, so the title keeps the room. A PR is
   marked seen when opened, not when the cursor passes over it.
