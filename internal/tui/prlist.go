@@ -227,9 +227,12 @@ func age(d time.Duration) string {
 }
 
 // listCols are the PR list's column widths. A zero width hides the
-// column: on a narrow screen Last goes first, then Rev, then new
-// comments.
-type listCols struct{ pr, title, ci, rev, com, last int }
+// column: on a narrow screen Last goes first, then Rev, then Author, then
+// new comments.
+type listCols struct{ pr, title, author, ci, rev, com, last int }
+
+// listAuthorW caps the PR list's Author column; longer logins are cut.
+const listAuthorW = 16
 
 const (
 	gutterW = 4 // selection marker, unseen mark, state icon, space
@@ -238,27 +241,28 @@ const (
 
 func (m *Model) listColumns(w int) listCols {
 	items := m.items()
-	c := listCols{pr: 2, ci: 2, rev: 3, com: 3, last: 4}
+	c := listCols{pr: 2, author: 6, ci: 2, rev: 3, com: 3, last: 4}
 	for _, it := range items {
 		pw := strWidth(prName(it, items))
 		if it.HasAlerts() {
 			pw += 2
 		}
 		c.pr = max(c.pr, pw)
+		c.author = max(c.author, strWidth(it.Author))
 		c.ci = max(c.ci, ciCell(it).width())
 		c.rev = max(c.rev, reviewCell(it.Review).width())
 	}
-	c.pr, c.ci = min(c.pr, 32), min(c.ci, 16)
+	c.pr, c.ci, c.author = min(c.pr, 32), min(c.ci, 16), min(c.author, listAuthorW)
 	used := func() int {
 		n := gutterW + c.pr + colGap + colGap + c.ci
-		for _, x := range []int{c.rev, c.com, c.last} {
+		for _, x := range []int{c.author, c.rev, c.com, c.last} {
 			if x > 0 {
 				n += colGap + x
 			}
 		}
 		return n
 	}
-	for _, drop := range []*int{&c.last, &c.rev, &c.com} {
+	for _, drop := range []*int{&c.last, &c.rev, &c.author, &c.com} {
 		if w-used() >= 20 {
 			break
 		}
@@ -271,7 +275,11 @@ func (m *Model) listColumns(w int) listCols {
 // listHeader is the PR list's column header.
 func (m *Model) listHeader(w int) line {
 	c := m.listColumns(w)
-	l := line{{strings.Repeat(" ", gutterW) + padRight("PR", c.pr) + "  " + padRight("Title", c.title) + "  " + padRight("CI", c.ci), sBold + sText}}
+	l := line{{strings.Repeat(" ", gutterW) + padRight("PR", c.pr) + "  " + padRight("Title", c.title), sBold + sText}}
+	if c.author > 0 {
+		l = append(l, seg{"  " + padRight("Author", c.author), sBold + sText})
+	}
+	l = append(l, seg{"  " + padRight("CI", c.ci), sBold + sText})
 	if c.rev > 0 {
 		l = append(l, seg{"  " + padRight("Rev", c.rev), sBold + sText})
 	}
@@ -306,6 +314,9 @@ func (m *Model) prRow(it *model.Item, selected bool, c listCols) line {
 		title = it.Error
 	}
 	l = append(l, seg{"  ", ""}, seg{padRight(truncate(title, c.title), c.title), sText})
+	if c.author > 0 {
+		l = append(l, seg{"  " + padRight(it.Author, c.author), sSecondary})
+	}
 	l = append(l, seg{"  ", ""})
 	l = append(l, fill(ciCell(*it), c.ci, "")...)
 	if c.rev > 0 {
