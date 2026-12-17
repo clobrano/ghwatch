@@ -27,6 +27,9 @@ Set CursorBlink false
 Hide
 Type "export PS1='$ ' D=$(mktemp -d)" Enter
 Type "export XDG_CONFIG_HOME=$D/c XDG_STATE_HOME=$D/s XDG_RUNTIME_DIR=$D/r BROWSER=true PATH=$D:$PATH" Enter
+# An empty config.toml: ghwatch would otherwise write its commented
+# default on the first run, and say so on the terminal.
+Type "mkdir -p $D/c/ghwatch && touch $D/c/ghwatch/config.toml" Enter
 Type "go build -o $D/ghwatch ./cmd/ghwatch && go build -o $D/demo ./docs/demo && echo build-$((1+1))-ok" Enter
 Wait+Screen /build-2-ok/
 # The story clock starts with the demo daemon: keep the next steps quick.
@@ -75,8 +78,16 @@ Type "x" Sleep 1s
 
 # Back to the list: #131 has merged [34s] and moved to Merged; infra#58 shows
 # your review is requested (?), and that you commented.
-Escape Sleep 5s
-Type "q" Sleep 500ms
+Escape Sleep 3s
 
+# s sorts the list, inside each group: by title, infra#58 ("Add …") comes
+# before #123, and #140 ("Document …") before #131.
+Type "s" Sleep 1.2s
+Type "j" Sleep 400ms
+Type "j" Sleep 600ms
+Enter Sleep 3.5s
+
+# The GIF ends on the sorted list: quit out of sight.
 Hide
+Type "q" Sleep 500ms
 Type "pkill -f $D/demo; rm -rf $D" Enter

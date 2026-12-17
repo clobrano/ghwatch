@@ -30,7 +30,7 @@ The keys you need day to day:
 | `enter` / `esc` | open the selected PR / back to the list |
 | `h` / `l` | previous / next PR, from a PR's view |
 | `j` / `k` | next / previous line (thread, job, or a line of a comment) |
-| `J` / `K` | next / previous comment, or group of jobs |
+| `J` / `K` | next / previous group of PRs on the list; in a PR, next / previous comment, or group of jobs |
 | `v` | switch between the PR's comments and its checks |
 | `e` | expand a comment thread: the code it is about, then every comment |
 | `enter` | open the selected comment, or job, in the browser |
