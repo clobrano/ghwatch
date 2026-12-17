@@ -44,7 +44,7 @@ func at(d time.Duration) *time.Time { t := now.Add(-d); return &t }
 
 func snapshot() *model.Snapshot {
 	items := []model.Item{
-		{ID: "pr:org/repo#123", Repo: "org/repo", Number: 123, Title: "Fix lease renewal race", Author: "jane-doe",
+		{ID: "pr:org/repo#123", Repo: "org/repo", Number: 123, Title: "Fix lease renewal race", Author: "jdoe",
 			Branch: "fix-lease-race", HeadSHA: "a1b2c3d4e5", PushedAt: now.Add(-52 * time.Minute), Lifecycle: model.Open,
 			URL: "https://github.com/org/repo/pull/123", Alerts: true,
 			Checks: []model.Check{
@@ -102,7 +102,7 @@ func TestView(t *testing.T) {
 		" PRs › org/repo#123",
 		"1 of 3 · esc list",
 		"[OPEN] Fix lease renewal race  org/repo#123",
-		"@jane-doe",
+		"@jdoe",
 		" CI:       2/4 done · 1 failing, all required · 2 running · on a1b2c3d, pushed 52m ago",
 		" alerts:   on for the PR",
 		"running 23m",
@@ -1812,7 +1812,7 @@ func TestPRList(t *testing.T) {
 	}
 	// #123: jobs per state, no review of yours, 2 new comments, pushed 52m
 	// ago but commented 5m ago. #131: requested again after approving.
-	if f := strings.Fields(body[1]); !slices.Contains(f, "Fix") || !slices.Contains(f, "jane-doe") || !strings.Contains(body[1], "×1 *2 √1") ||
+	if f := strings.Fields(body[1]); !slices.Contains(f, "Fix") || !slices.Contains(f, "jdoe") || !strings.Contains(body[1], "×1 *2 √1") ||
 		f[len(f)-2] != "2" || f[len(f)-1] != "5m" {
 		t.Errorf("#123 row = %q", body[1])
 	}
@@ -1830,8 +1830,8 @@ func TestPRList(t *testing.T) {
 		w          int
 		shown, not []string
 	}{
-		{72, []string{"Author", "Rev"}, []string{"Last"}},
-		{66, []string{"Author"}, []string{"Rev", "Last"}},
+		{70, []string{"Author", "Rev"}, []string{"Last"}},
+		{64, []string{"Author"}, []string{"Rev", "Last"}},
 		{60, []string{"Title", "CI"}, []string{"Author", "Rev"}},
 	} {
 		hdr := m.View(tc.w, 16)[boxTop(rows)+1]

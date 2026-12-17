@@ -93,15 +93,15 @@ func TestNotifyTimeout(t *testing.T) {
 
 func TestIgnoreAuthors(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	os.WriteFile(path, []byte("[comments]\nignore_authors = [\"OpenShift-CI-Robot\", 'dependabot[bot]' , \"a#b\"] # bots\n"), 0o600)
+	os.WriteFile(path, []byte("[comments]\nignore_authors = [\"Acme-CI-Bot\", 'dependabot[bot]' , \"a#b\"] # bots\n"), 0o600)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(cfg.IgnoreAuthors, ",") != "openshift-ci-robot,dependabot[bot],a#b" {
+	if strings.Join(cfg.IgnoreAuthors, ",") != "acme-ci-bot,dependabot[bot],a#b" {
 		t.Errorf("IgnoreAuthors = %q", cfg.IgnoreAuthors)
 	}
-	for login, want := range map[string]bool{"openshift-ci-robot": true, "dependabot": true, "Dependabot[bot]": true, "alice": false} {
+	for login, want := range map[string]bool{"acme-ci-bot": true, "dependabot": true, "Dependabot[bot]": true, "alice": false} {
 		if cfg.Ignores(login) != want {
 			t.Errorf("Ignores(%q) = %v", login, !want)
 		}
@@ -208,21 +208,21 @@ func TestAutoAddRepos(t *testing.T) {
 	if cfg, _ := Load(path); !cfg.AutoAddsRepo("any/repo") {
 		t.Error("an empty list should allow every repository")
 	}
-	os.WriteFile(path, []byte("[autoadd]\nrepos = [\"ACME/*\", \"acme/lease-*\"]\n"), 0o600)
+	os.WriteFile(path, []byte("[autoadd]\nrepos = [\"ACME-corp/*\", \"widgets/node-*\"]\n"), 0o600)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for repo, want := range map[string]bool{
-		"acme/infra": true, "Acme/proposals": true,
-		"acme/lease-operator": true, "widgets/api": false,
-		"acme-fork/infra": false, "other/acme": false,
+		"acme-corp/infra": true, "Acme-Corp/proposals": true,
+		"widgets/node-operator": true, "widgets/api": false,
+		"acme-corp-fork/infra": false, "other/acme-corp": false,
 	} {
 		if cfg.AutoAddsRepo(repo) != want {
 			t.Errorf("AutoAddsRepo(%q) = %v", repo, !want)
 		}
 	}
-	for _, bad := range []string{"[autoadd]\nrepos = [\"acme\"]\n", "[autoadd]\nrepos = [\"o/[x\"]\n", "[autoadd]\nrepos = \"o/*\"\n"} {
+	for _, bad := range []string{"[autoadd]\nrepos = [\"acme-corp\"]\n", "[autoadd]\nrepos = [\"o/[x\"]\n", "[autoadd]\nrepos = \"o/*\"\n"} {
 		os.WriteFile(path, []byte(bad), 0o600)
 		if _, err := Load(path); err == nil {
 			t.Errorf("%q accepted", bad)

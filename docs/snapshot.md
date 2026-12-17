@@ -32,7 +32,7 @@ changing the meaning of a field bumps `schema`.
     "repo": "org/repo",
     "number": 123,
     "title": "Fix lease renewal race",
-    "author": "jane-doe",
+    "author": "jdoe",
     "url": "https://github.com/org/repo/pull/123",
     "branch": "lease-race",
     "head_sha": "a1b2c3d…",    // empty until the first successful fetch

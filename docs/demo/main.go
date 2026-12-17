@@ -4,9 +4,11 @@
 // every recording tells the same story:
 //
 //   - #123: a reviewer replies in a code thread, jobs finish one by one,
-//     then e2e-aws-ovn fails;
+//     then e2e-aws fails;
 //   - #131: all green, enters the merge queue, moves up, and merges;
 //   - infra#58: your review is requested; #140: merged.
+//
+// Every name in it (repositories, people, tickets, hosts) is made up.
 //
 // Run it with XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_RUNTIME_DIR pointing
 // to a scratch directory, so it does not touch a real daemon or watchlist.
@@ -98,7 +100,7 @@ func (s *story) Fetch(_ context.Context, _ *github.Client, ids []string) ([]mode
 		c := model.Check{Name: name, Source: source, State: st, Required: name != "tide",
 			URL: "https://prow.example.com/view/" + name}
 		if source == pr.SourceActions {
-			c.URL = "https://github.com/acme/lease-operator/actions/runs/1/job/" + name
+			c.URL = "https://ci.example.com/acme/lease-operator/runs/1/job/" + name
 		}
 		if st != model.Pending {
 			c.StartedAt = ago(started)
@@ -118,7 +120,7 @@ func (s *story) Fetch(_ context.Context, _ *github.Client, ids []string) ([]mode
 	var out []model.Item
 	for _, id := range ids {
 		it := s.Stub(id)
-		it.Lifecycle, it.Author = model.Open, "jane-doe"
+		it.Lifecycle, it.Author = model.Open, "jdoe"
 		switch it.Number {
 		case 123:
 			it.Title, it.Branch, it.HeadSHA = "Fix lease renewal race", "fix-lease-race", "a1b2c3d4e5f6"
@@ -127,18 +129,18 @@ func (s *story) Fetch(_ context.Context, _ *github.Client, ids []string) ([]mode
 			it.Checks = []model.Check{
 				check("lint", pr.SourceActions, model.Passed, 50*time.Minute, 2*time.Minute),
 				check("unit", pr.SourceActions, after(4, model.Passed, model.Running), 50*time.Minute, 6*time.Minute),
-				check("e2e-aws-ovn", pr.SourceProw, after(13, model.Failed, model.Running), 48*time.Minute, 41*time.Minute),
-				check("e2e-metal-ipi", pr.SourceProw, after(6, model.Running, model.Pending), 23*time.Minute, 0),
-				check("ci/prow/images", pr.SourceProw, after(3, model.Passed, model.Running), 49*time.Minute, 12*time.Minute),
+				check("e2e-aws", pr.SourceProw, after(13, model.Failed, model.Running), 48*time.Minute, 41*time.Minute),
+				check("e2e-metal", pr.SourceProw, after(6, model.Running, model.Pending), 23*time.Minute, 0),
+				check("images", pr.SourceProw, after(3, model.Passed, model.Running), 49*time.Minute, 12*time.Minute),
 				check("tide", pr.SourceProw, model.Pending, 0, 0),
 			}
 			comment := func(id, author string, at time.Time, body string) model.Comment {
-				return model.Comment{ID: id, Author: author, Body: body, CreatedAt: at, Mine: author == "jane-doe",
+				return model.Comment{ID: id, Author: author, Body: body, CreatedAt: at, Mine: author == "jdoe",
 					URL: it.URL + "#discussion_" + id}
 			}
 			lease := []model.Comment{
 				comment("r1", "alice", *ago(45 * time.Minute), "Can this renewal race with the expiry check below?\nA shared mutex would make the ordering explicit."),
-				comment("r2", "jane-doe", *ago(31 * time.Minute), "Good catch, it can. Both now run under the manager's lock."),
+				comment("r2", "jdoe", *ago(31 * time.Minute), "Good catch, it can. Both now run under the manager's lock."),
 			}
 			if t >= 5*time.Second {
 				lease = append(lease, comment("r3", "alice", s.start.Add(5*time.Second),
@@ -146,26 +148,26 @@ func (s *story) Fetch(_ context.Context, _ *github.Client, ids []string) ([]mode
 			}
 			it.Threads = []model.Thread{
 				{ID: model.ConversationID, Total: 2, URL: it.URL, Comments: []model.Comment{
-					comment("c1", "openshift-ci-robot", *ago(52 * time.Minute), "@jane-doe: This pull request references PROJ-412, a valid jira issue."),
+					comment("c1", "ci-bot", *ago(52 * time.Minute), "@jdoe: This pull request references PROJ-412, a valid issue."),
 					comment("c2", "bob", *ago(38 * time.Minute), "Approach looks right to me, waiting for CI."),
 				}},
 				{ID: "T1", Path: "pkg/lease/manager.go", Line: 88, StartLine: 87, Total: len(lease), URL: it.URL + "/files", Comments: lease,
 					Hunk: leaseHunk},
 				{ID: "T2", Path: "pkg/lease/manager_test.go", Line: 12, Resolved: true, Total: 2, URL: it.URL + "/files", Hunk: testHunk, Comments: []model.Comment{
 					comment("s1", "bob", *ago(40 * time.Minute), "nit: t.Parallel()"),
-					comment("s2", "jane-doe", *ago(33 * time.Minute), "done"),
+					comment("s2", "jdoe", *ago(33 * time.Minute), "done"),
 				}},
 			}
 		case 131:
-			it.Title, it.Branch, it.HeadSHA = "Raise SBD watchdog timeout", "sbd-timeout", "b7c8d9e0f1a2"
+			it.Title, it.Branch, it.HeadSHA = "Raise the watchdog timeout", "watchdog-timeout", "b7c8d9e0f1a2"
 			it.Labels = []model.Label{{Name: "lgtm", Color: "15dd18"}, {Name: "approved", Color: "0ffa16"}}
 			it.PushedAt = *ago(3 * time.Hour)
 			it.Checks = []model.Check{
 				check("lint", pr.SourceActions, model.Passed, 3*time.Hour, 2*time.Minute),
 				check("unit", pr.SourceActions, model.Passed, 3*time.Hour, 7*time.Minute),
-				check("e2e-aws-ovn", pr.SourceProw, model.Passed, 170*time.Minute, 44*time.Minute),
+				check("e2e-aws", pr.SourceProw, model.Passed, 170*time.Minute, 44*time.Minute),
 			}
-			q := &model.MergeQueue{URL: "https://github.com/acme/lease-operator/queue/main"}
+			q := &model.MergeQueue{URL: "https://example.com/acme/lease-operator/queue/main"}
 			switch {
 			case t >= 34*time.Second:
 				it.Lifecycle, q = model.LifeMerged, nil
@@ -178,11 +180,11 @@ func (s *story) Fetch(_ context.Context, _ *github.Client, ids []string) ([]mode
 			}
 			it.MergeQueue = q
 		case 140:
-			it.Title, it.Branch, it.HeadSHA = "Document remediation templates", "docs-templates", "c3d4e5f6a7b8"
+			it.Title, it.Branch, it.HeadSHA = "Document the upgrade steps", "docs-upgrade", "c3d4e5f6a7b8"
 			it.PushedAt, it.Lifecycle = *ago(26 * time.Hour), model.LifeMerged
 			it.Checks = []model.Check{check("lint", pr.SourceActions, model.Passed, 26*time.Hour, time.Minute)}
 		case 58:
-			it.Title, it.Branch, it.HeadSHA = "Add bare metal pool quota", "bm-quota", "d4e5f6a7b8c9"
+			it.Title, it.Branch, it.HeadSHA = "Add a pool quota", "pool-quota", "d4e5f6a7b8c9"
 			it.Author, it.PushedAt = "carol", *ago(5 * time.Hour)
 			it.Review = model.MyReview{Requested: true, State: "commented", At: *ago(2 * time.Hour)}
 			it.Checks = []model.Check{
