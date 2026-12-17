@@ -1797,7 +1797,7 @@ func TestPRList(t *testing.T) {
 		t.Errorf("breadcrumb = %q", rows[1])
 	}
 	hdr := rows[boxTop(rows)+1]
-	for _, col := range []string{"PR", "Title", "CI", "Rev", "Last"} {
+	for _, col := range []string{"PR", "Title", "Author", "CI", "Rev", "Last"} {
 		if !strings.Contains(hdr, col) {
 			t.Errorf("header lacks %q: %q", col, hdr)
 		}
@@ -1812,7 +1812,7 @@ func TestPRList(t *testing.T) {
 	}
 	// #123: jobs per state, no review of yours, 2 new comments, pushed 52m
 	// ago but commented 5m ago. #131: requested again after approving.
-	if f := strings.Fields(body[1]); !slices.Contains(f, "Fix") || !strings.Contains(body[1], "×1 *2 √1") ||
+	if f := strings.Fields(body[1]); !slices.Contains(f, "Fix") || !slices.Contains(f, "jane-doe") || !strings.Contains(body[1], "×1 *2 √1") ||
 		f[len(f)-2] != "2" || f[len(f)-1] != "5m" {
 		t.Errorf("#123 row = %q", body[1])
 	}
@@ -1825,14 +1825,26 @@ func TestPRList(t *testing.T) {
 	if f := m.View(100, 16)[15]; !strings.Contains(f, "enter open") || !strings.Contains(f, "j/k move") {
 		t.Errorf("footer = %q", f)
 	}
-	// Narrow: Last, then Rev give way; PR, Title and CI stay.
-	hdr = m.View(60, 16)[boxTop(rows)+1]
-	if strings.Contains(hdr, "Last") || !strings.Contains(hdr, "Rev") || !strings.Contains(hdr, "CI") {
-		t.Errorf("narrow header = %q", hdr)
-	}
-	hdr = m.View(44, 16)[boxTop(rows)+1]
-	if strings.Contains(hdr, "Rev") || !strings.Contains(hdr, "Title") || !strings.Contains(hdr, "CI") {
-		t.Errorf("narrower header = %q", hdr)
+	// Narrow: Last, then Rev, then Author give way; PR, Title and CI stay.
+	for _, tc := range []struct {
+		w          int
+		shown, not []string
+	}{
+		{72, []string{"Author", "Rev"}, []string{"Last"}},
+		{66, []string{"Author"}, []string{"Rev", "Last"}},
+		{60, []string{"Title", "CI"}, []string{"Author", "Rev"}},
+	} {
+		hdr := m.View(tc.w, 16)[boxTop(rows)+1]
+		for _, col := range tc.shown {
+			if !strings.Contains(hdr, col) {
+				t.Errorf("%d columns: header lacks %s: %q", tc.w, col, hdr)
+			}
+		}
+		for _, col := range tc.not {
+			if strings.Contains(hdr, col) {
+				t.Errorf("%d columns: header has %s: %q", tc.w, col, hdr)
+			}
+		}
 	}
 }
 

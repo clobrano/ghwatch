@@ -19,12 +19,14 @@ were added. The columns:
 | (marks) | `›` on the selected row; an orange `•` when the PR changed since you last opened it; the PR's state icon (its required checks, `Q` in the merge queue, `M` merged, `C` closed) |
 | PR | `repo#N`, with the owner only when two watched repositories share a name; a bell when alerts are on (grey while muted) |
 | Title | the PR's title, cut to fit |
+| Author | who opened the PR (cut after 16 characters) |
 | CI | an icon and a count per state of the jobs: `✗2 ●1 ✓10` is 2 failing, 1 running, 10 passed; `Q2` is 2nd in the merge queue; empty once merged or closed |
 | Rev | your review: `?` requested from you, `✓` approved, `✗` changes requested, the comment mark for commented, `◌` a draft not submitted, `–` dismissed; `?✓` is requested again after your approval |
 | comment mark | how many new comments the PR has |
 | Last | the PR's latest activity, its last push or comment: `12m`, `5h`, `2d` |
 
-On a narrow screen Last gives way first, then Rev, then new comments.
+On a narrow screen Last gives way first, then Rev, then Author, then new
+comments.
 Under the list, `PR 3 of 12` says where the selection is.
 
 The keys that act on a PR as a whole work on the selected row: `o`, `y`,
