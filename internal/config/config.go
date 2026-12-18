@@ -189,7 +189,7 @@ var defaultFile = `# ghwatch configuration.
 [comments]
 # GitHub logins whose comments are never new and never notify (bots,
 # say). Your own comments never count.
-# ignore_authors = ["openshift-ci-robot", "openshift-merge-robot"]
+# ignore_authors = ["ci-robot", "merge-robot"]
 
 [autoadd]
 # Watch, on their own, the open PRs requesting your review...
