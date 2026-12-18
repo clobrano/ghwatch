@@ -3,7 +3,7 @@
 Watch the CI of your GitHub pull requests from the terminal: a list of
 your PRs at a glance, every check of each with its state, and a desktop
 notification when a job fails.
-Works with GitHub Actions and with external CI such as Prow / OpenShift CI.
+Works with GitHub Actions and with external CI such as Prow.
 
 ![ghwatch demo: the list of PRs counts a new review comment; the PR opens and its thread is read next to the code it is about; a job fails; the next PR goes through the merge queue; back on the list it has merged, and another PR shows your review is requested](docs/demo.gif)
 
@@ -139,7 +139,7 @@ timeout = "30s"             # how long notifications stay on screen
 # command = "curl -s -d @- ntfy.sh/my-topic"   # for backend = "exec"
 
 [comments]
-ignore_authors = ["openshift-ci-robot", "openshift-merge-robot"]
+ignore_authors = ["ci-robot", "merge-robot"]
 
 [autoadd]
 review_requested = true     # watch PRs requesting your review
