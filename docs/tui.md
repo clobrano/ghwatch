@@ -50,7 +50,10 @@ From top to bottom:
 - **Title bar:** the app name, then in words how many PRs are in each
   state (`4 PRs: 1 failing · 1 running · 1 passed · 1 merged`), then, when
   there are some, how many changed since you last looked and how many
-  new comments there are in all. It says `muted` while notifications are
+  new comments there are in all. In a PR's view all of it is about the
+  other PRs (`3 other PRs: 1 failing · 2 passed  │  1 changed`): the PR
+  shown has its own header, and the summary says whether the list needs
+  a look. On the list it counts every PR. It says `muted` while notifications are
   muted, and when GitHub was last polled; the poll time turns yellow
   ("last poll … ago") while polling fails. On a narrow screen the
   tagline gives way first.

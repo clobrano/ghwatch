@@ -194,18 +194,35 @@ func (m *Model) newShown(it *model.Item) int {
 }
 
 // titleBar is the top line: the app name, how many PRs are watched and
-// in which state, how many have alerts, and when GitHub was last polled.
+// in which state, how many changed or have new comments (in a PR's view,
+// of the other PRs), and when GitHub was last polled.
 func (m *Model) titleBar(w int) line {
 	left := line{{" " + appTitle, sBold + sAccent}, {"  " + appTagline, sDim}}
 	if m.snap == nil {
 		return spread(left, line{{"waiting for the daemon… ", sSecondary}}, w)
 	}
+	// In a PR's view, the summary is about the other PRs: the PR shown has
+	// its own header, and the rest says whether the list needs a look.
 	items := m.items()
+	other := ""
+	if it := m.current(); m.inPR && it != nil {
+		var rest []model.Item
+		for _, o := range items {
+			if o.ID != it.ID {
+				rest = append(rest, o)
+			}
+		}
+		items, other = rest, "other "
+	}
 	prs := "PRs"
 	if len(items) == 1 {
 		prs = "PR"
 	}
-	left = append(left, seg{" · ", sDim}, seg{fmt.Sprintf("%d %s", len(items), prs), sMuted})
+	count := fmt.Sprintf("%d %s%s", len(items), other, prs)
+	if len(items) == 0 && other != "" {
+		count = "no other PRs"
+	}
+	left = append(left, seg{" · ", sDim}, seg{count, sMuted})
 	counts := map[model.State]int{}
 	unseen, comments := 0, 0
 	for _, it := range items {

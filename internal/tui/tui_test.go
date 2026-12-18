@@ -567,7 +567,7 @@ func TestTitleBar(t *testing.T) {
 		t.Errorf("before any state: %q", got)
 	}
 
-	m, _ = newModel()
+	m, _ = listModel() // on the list, the title bar sums up every PR
 	s := snapshot()
 	s.Items[1].WatchedChecks = []string{"unit"}
 	s.PolledAt = now.Add(-42 * time.Second)
@@ -598,6 +598,27 @@ func TestTitleBar(t *testing.T) {
 	if got := m.View(100, 16)[0]; !strings.Contains(got, "not polled yet") {
 		t.Errorf("title = %q", got)
 	}
+
+	// In a PR's view, it sums up the other PRs: the PR shown has its own
+	// header.
+	m.inPR = true
+	if got := m.View(100, 16)[0]; !strings.Contains(got, "watcher · no other PRs · muted") {
+		t.Errorf("title in the only PR = %q", got)
+	}
+	s = snapshot()
+	s.Items[1].Unseen = true
+	m.SetSnapshot(withComments(s)) // #123 has 2 new comments, #131 changed
+	got = m.View(120, 16)[0]
+	for _, want := range []string{"watcher · 2 other PRs: 1 running · 1 merged  │  1 changed"} {
+		if !strings.Contains(got, want) || strings.Contains(got, "failing") || strings.Contains(got, "new comment") {
+			t.Errorf("title in #123 = %q, want %q and nothing of #123's", got, want)
+		}
+	}
+	keys(m, "l") // in #131: #123's failure and comments are the others' now
+	got = m.View(120, 16)[0]
+	if !strings.Contains(got, "2 other PRs: 1 failing · 1 merged  │  2 new comments") || strings.Contains(got, "changed") {
+		t.Errorf("title in #131 = %q", got)
+	}
 }
 
 func TestMergeQueue(t *testing.T) {
@@ -608,9 +629,14 @@ func TestMergeQueue(t *testing.T) {
 	m.SetSnapshot(s)
 	keys(m, "l")
 	rows := m.View(130, 16)
-	if !strings.Contains(rows[0], "3 PRs: 1 failing · 1 queued · 1 merged") {
+	if !strings.Contains(rows[0], "2 other PRs: 1 failing · 1 merged") {
 		t.Errorf("title = %q", rows[0])
 	}
+	m.inPR = false
+	if got := m.View(130, 16)[0]; !strings.Contains(got, "3 PRs: 1 failing · 1 queued · 1 merged") {
+		t.Errorf("list title = %q", got)
+	}
+	m.inPR = true
 	if r := prListRow(m, "repo#131"); !strings.Contains(r, "Q repo#131") || !strings.Contains(r, "Q2") {
 		t.Errorf("list row = %q", r)
 	}
@@ -908,8 +934,13 @@ func TestCommentsList(t *testing.T) {
 	m, be := newModel()
 	m.SetSnapshot(withComments(snapshot()))
 	rows := m.View(100, 20)
-	if r := prListRow(m, "repo#123"); !strings.Contains(rows[0], "│  2 new comments") || !slices.Contains(strings.Fields(r), "2") {
-		t.Errorf("title = %q, list row = %q", rows[0], r)
+	// The title bar counts other PRs' comments in a PR's view; the list
+	// counts them all.
+	m.inPR = false
+	title := m.View(100, 20)[0]
+	m.inPR = true
+	if r := prListRow(m, "repo#123"); !strings.Contains(title, "│  2 new comments") || strings.Contains(rows[0], "new comment") || !slices.Contains(strings.Fields(r), "2") {
+		t.Errorf("list title = %q, PR title = %q, list row = %q", title, rows[0], r)
 	}
 	if c := headerRow(rows, "comments"); c != " comments: 2 new comments · 2 unresolved threads" || !strings.Contains(rows[boxTop(rows)-1], "Comments 2 new") {
 		t.Errorf("comments row = %q", c)
