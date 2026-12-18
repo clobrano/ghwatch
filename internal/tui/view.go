@@ -193,36 +193,47 @@ func (m *Model) newShown(it *model.Item) int {
 	return n
 }
 
-// titleBar is the top line: the app name, how many PRs are watched and
-// in which state, how many changed or have new comments (in a PR's view,
-// of the other PRs), and when GitHub was last polled.
+// titleBar is the top line: the app name, on the list a summary of the
+// PRs, and when GitHub was last polled.
 func (m *Model) titleBar(w int) line {
 	left := line{{" " + appTitle, sBold + sAccent}, {"  " + appTagline, sDim}}
 	if m.snap == nil {
 		return spread(left, line{{"waiting for the daemon… ", sSecondary}}, w)
 	}
-	// In a PR's view, the summary is about the other PRs: the PR shown has
-	// its own header, and the rest says whether the list needs a look.
-	items := m.items()
-	other := ""
-	if it := m.current(); m.inPR && it != nil {
-		var rest []model.Item
-		for _, o := range items {
-			if o.ID != it.ID {
-				rest = append(rest, o)
-			}
-		}
-		items, other = rest, "other "
+	// The summary of the PRs is the list's: a PR's view is about that PR
+	// alone, which its header describes.
+	if !m.inPR {
+		left = append(left, m.summary()...)
 	}
+	if m.snap.Settings.Mute {
+		left = append(left, seg{" · ", sDim}, seg{"muted", sYellow})
+	}
+
+	var right line
+	switch {
+	case m.snap.PolledAt.IsZero():
+		right = line{{"not polled yet ", sSecondary}}
+	case m.snap.Stale:
+		right = line{{"last poll " + human(m.now().Sub(m.snap.PolledAt)) + " ago ", sYellow}}
+	default:
+		right = line{{"polled " + human(m.now().Sub(m.snap.PolledAt)) + " ago ", sSecondary}}
+	}
+	// On a narrow screen the tagline gives way before the summary.
+	if left.width()+right.width()+1 > w && len(left) > 1 && left[1].text == "  "+appTagline {
+		left = append(line{left[0]}, left[2:]...)
+	}
+	return spread(left, right, w)
+}
+
+// summary says how many PRs are watched and in which state, then how many
+// changed since you last looked and how many new comments they have.
+func (m *Model) summary() line {
+	items := m.items()
 	prs := "PRs"
 	if len(items) == 1 {
 		prs = "PR"
 	}
-	count := fmt.Sprintf("%d %s%s", len(items), other, prs)
-	if len(items) == 0 && other != "" {
-		count = "no other PRs"
-	}
-	left = append(left, seg{" · ", sDim}, seg{count, sMuted})
+	out := line{{" · ", sDim}, {fmt.Sprintf("%d %s", len(items), prs), sMuted}}
 	counts := map[model.State]int{}
 	unseen, comments := 0, 0
 	for _, it := range items {
@@ -246,38 +257,21 @@ func (m *Model) titleBar(w int) line {
 		word string
 	}{{model.Failed, "failing"}, {model.Running, "running"}, {model.Passed, "passed"}, {model.Queued, "queued"}, {model.Merged, "merged"}} {
 		if counts[sc.st] > 0 {
-			left = append(left, sep, seg{fmt.Sprintf("%d %s", counts[sc.st], sc.word), stateStyle(sc.st)})
+			out = append(out, sep, seg{fmt.Sprintf("%d %s", counts[sc.st], sc.word), stateStyle(sc.st)})
 			sep = seg{" · ", sDim}
 		}
 	}
 	if unseen > 0 {
-		left = append(left, seg{"  │  ", sDim}, seg{fmt.Sprintf("%d changed", unseen), sBold + sNew})
+		out = append(out, seg{"  │  ", sDim}, seg{fmt.Sprintf("%d changed", unseen), sBold + sNew})
 	}
 	if comments > 0 {
 		pre := seg{"  │  ", sDim}
 		if unseen > 0 {
 			pre = seg{" · ", sDim}
 		}
-		left = append(left, pre, seg{plural(comments, "new comment"), sBold + sNew})
+		out = append(out, pre, seg{plural(comments, "new comment"), sBold + sNew})
 	}
-	if m.snap.Settings.Mute {
-		left = append(left, seg{" · ", sDim}, seg{"muted", sYellow})
-	}
-
-	var right line
-	switch {
-	case m.snap.PolledAt.IsZero():
-		right = line{{"not polled yet ", sSecondary}}
-	case m.snap.Stale:
-		right = line{{"last poll " + human(m.now().Sub(m.snap.PolledAt)) + " ago ", sYellow}}
-	default:
-		right = line{{"polled " + human(m.now().Sub(m.snap.PolledAt)) + " ago ", sSecondary}}
-	}
-	// On a narrow screen the tagline gives way before the summary.
-	if left.width()+right.width()+1 > w && len(left) > 1 && left[1].text == "  "+appTagline {
-		left = append(line{left[0]}, left[2:]...)
-	}
-	return spread(left, right, w)
+	return out
 }
 
 func (m *Model) header(w int) []line {

@@ -599,25 +599,26 @@ func TestTitleBar(t *testing.T) {
 		t.Errorf("title = %q", got)
 	}
 
-	// In a PR's view, it sums up the other PRs: the PR shown has its own
-	// header.
+	// In a PR's view it says nothing about the PRs: that view is about the
+	// PR shown, which its header describes. muted and the poll time stay.
 	m.inPR = true
-	if got := m.View(100, 16)[0]; !strings.Contains(got, "watcher · no other PRs · muted") {
-		t.Errorf("title in the only PR = %q", got)
-	}
 	s = snapshot()
+	s.Settings.Mute = true
 	s.Items[1].Unseen = true
-	m.SetSnapshot(withComments(s)) // #123 has 2 new comments, #131 changed
-	got = m.View(120, 16)[0]
-	for _, want := range []string{"watcher · 2 other PRs: 1 running · 1 merged  │  1 changed"} {
-		if !strings.Contains(got, want) || strings.Contains(got, "failing") || strings.Contains(got, "new comment") {
-			t.Errorf("title in #123 = %q, want %q and nothing of #123's", got, want)
+	m.SetSnapshot(withComments(s))    // #123 has 2 new comments, #131 changed
+	for step := 0; step < 2; step++ { // in #123, then in #131
+		if step > 0 {
+			keys(m, "l")
 		}
-	}
-	keys(m, "l") // in #131: #123's failure and comments are the others' now
-	got = m.View(120, 16)[0]
-	if !strings.Contains(got, "2 other PRs: 1 failing · 1 merged  │  2 new comments") || strings.Contains(got, "changed") {
-		t.Errorf("title in #131 = %q", got)
+		got := strings.TrimRight(m.View(120, 16)[0], " ")
+		if !strings.HasPrefix(got, " GHWATCH  GitHub PR watcher · muted ") || !strings.HasSuffix(got, "not polled yet") {
+			t.Errorf("title in %s = %q", m.active, got)
+		}
+		for _, other := range []string{"PRs", "failing", "running", "changed", "new comment"} {
+			if strings.Contains(got, other) {
+				t.Errorf("title in %s has %q: %q", m.active, other, got)
+			}
+		}
 	}
 }
 
@@ -629,8 +630,8 @@ func TestMergeQueue(t *testing.T) {
 	m.SetSnapshot(s)
 	keys(m, "l")
 	rows := m.View(130, 16)
-	if !strings.Contains(rows[0], "2 other PRs: 1 failing · 1 merged") {
-		t.Errorf("title = %q", rows[0])
+	if strings.Contains(rows[0], "PRs") {
+		t.Errorf("title in a PR = %q", rows[0])
 	}
 	m.inPR = false
 	if got := m.View(130, 16)[0]; !strings.Contains(got, "3 PRs: 1 failing · 1 queued · 1 merged") {
@@ -878,10 +879,11 @@ func TestUnseenMarks(t *testing.T) {
 	s := snapshot()
 	s.Items[1].Unseen = true
 	m.SetSnapshot(s)
-	rows := m.View(120, 16)
-	if !strings.Contains(rows[0], "│  1 changed") {
-		t.Errorf("title = %q", rows[0])
+	m.inPR = false // the list's title bar counts changed PRs
+	if title := m.View(120, 16)[0]; !strings.Contains(title, "│  1 changed") {
+		t.Errorf("title = %q", title)
 	}
+	m.inPR = true
 	if r := prListRow(m, "repo#131"); !strings.HasPrefix(r, "│ •") || strings.HasPrefix(prListRow(m, "repo#123"), "│›•") {
 		t.Errorf("list rows = %q, %q", r, prListRow(m, "repo#123"))
 	}
@@ -934,8 +936,8 @@ func TestCommentsList(t *testing.T) {
 	m, be := newModel()
 	m.SetSnapshot(withComments(snapshot()))
 	rows := m.View(100, 20)
-	// The title bar counts other PRs' comments in a PR's view; the list
-	// counts them all.
+	// The list's title bar counts the new comments; a PR's view has its
+	// own comments row instead.
 	m.inPR = false
 	title := m.View(100, 20)[0]
 	m.inPR = true
